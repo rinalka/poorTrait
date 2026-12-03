@@ -5,7 +5,8 @@
 // "across" follow that slope; strokes that go "around" turn 90 degrees and follow the contour
 // lines instead - like lines of latitude on a globe.
 //
-// MOVEMENT can choose "along the outline" instead: see the end of this tab.
+// MOVEMENT can choose "along the outline" instead: see the end of this tab - or "the field", one of
+// your own (SETUP 6, the FieldDesign tab).
 //
 // Where the surface faces straight at us (middle of the forehead, tip of the nose) there is no
 // slope, so the direction there is unreliable - `fieldStrength` is low and strokes keep going the
@@ -37,6 +38,7 @@ void buildField(PImage normals, int blur) {
     // 0.03 is barely tilted, 0.2 is clearly turning away from us
     fieldStrength[i] = constrain(map(len, 0.03, 0.2, 0, 1), 0, 1);
   }
+  formVersion++;
   println("field built in " + (millis() - t0) + " ms (smoothing " + blur + ")");
 }
 
@@ -44,6 +46,7 @@ void buildField(PImage normals, int blur) {
 // field is the normal map's size, which can be smaller than the photo
 float[] fieldAt(float x, float y) {
   if (alongOutline && olineCos != null) return outlineFieldAt(x, y);
+  if (alongDesigned && dfCos != null) return designedFieldAt(x, y);
   int fx = (int) (x * fieldW / photo.width), fy = (int) (y * fieldH / photo.height);
   int i = constrain(fx, 0, fieldW - 1) + constrain(fy, 0, fieldH - 1) * fieldW;
   float dx = slopeX[i], dy = slopeY[i];

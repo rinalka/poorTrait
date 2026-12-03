@@ -85,9 +85,9 @@ public class Panel extends PApplet {
   int[] LAYER_COLOURS = { 0xFFFBE2E0, 0xFFF3CECB, 0xFFEBB9B7, 0xFFE3A5A2, 0xFFDB918D, 0xFFD37C79, 0xFFCB6864 };
   int runGreen = 0xFF2E9E48, runGreenHover = 0xFF45B860, runRed = 0xFFCC3B2E, runRedHover = 0xFFE26A5E;
   int orange = 0xFFE08A1E, orangeHover = 0xFFF0A040;
-  // the setup boxes (1 SOURCE, 2 MASSES, 3 OUTLINE, 4 MESH, 5 PALETTE GEN): their colour blocks, the line under each title, and whether each is done.
+  // the setup boxes (1 SOURCE, 2 MASSES, 3 OUTLINE, 4 MESH, 5 PALETTE GEN, 6 FIELD): their colour blocks, the line under each title, and whether each is done.
   // S_SRC ... are their numbers (SETUP 1 is 0); one at a time is open (openSetup, -1: none)
-  final int S_SRC = 0, S_MASS = 1, S_OUTL = 2, S_MESH = 3, S_PAL = 4, S_COUNT = 5;
+  final int S_SRC = 0, S_MASS = 1, S_OUTL = 2, S_MESH = 3, S_PAL = 4, S_FLD = 5, S_COUNT = 6;
   int sourceBox, massBox, meshBox;
   int[] boxRowFrom = new int[S_COUNT + 1], boxContentFrom = new int[S_COUNT];   // their rows in column 1
   Textlabel[] boxTitles = new Textlabel[S_COUNT], boxTexts = new Textlabel[S_COUNT];
@@ -147,6 +147,10 @@ public class Panel extends PApplet {
   // reads them from its own thread
   int paletteBox;
   volatile boolean paletteOpen = false;
+  // SETUP 6, FIELD (the FieldDesign tab): done from the start - there's always a field (the form, to begin with)
+  int fieldBox;
+  volatile boolean fieldOpen = false, fieldDone = false;
+  Textlabel fieldText;
   // SETUP 3, OUTLINE: done once it's been looked at
   int outlineBox;
   volatile boolean outlineOpen = false, outlineDone = false;
@@ -372,6 +376,38 @@ public class Panel extends PApplet {
     slider("paletteKeepLight", "keep the masses' lightness", 0, 1, 0.5);
     row(2);
 
+    // SETUP 6, FIELD (the FieldDesign tab): a direction field of your own, for MOVEMENT's "the field" -
+    // what the mouse does on the picture, then how much of each piece goes into it. Open, the picture
+    // shows the field (VIEW's "field") with its swirls and guides
+    live = false;
+    setupStart(S_FLD);
+    fieldBox = setupBox("SETUP 6   FIELD");
+    boxTitles[S_FLD] = boxTitle;
+    fieldText = boxText("");
+    boxTexts[S_FLD] = fieldText;
+    setupContent(S_FLD);
+    radio("field_mouse", new String[] { "drop swirls", "draw guides" }, 2, 0);
+    slider("field_spiral", "new swirls' spiral  (-1 .. circles .. 1)", -1, 1, 0.3);
+    onlyWhen("fieldSwirls");
+    row(32);
+    button("fieldClearSwirls", "CLEAR SWIRLS", 0, 110);
+    button("fieldClearGuides", "CLEAR GUIDES", 120, 110);
+    row(20);
+    label("how much of each", 0);
+    slider("field_form", "the form", 0, 1, 1);
+    radio("field_formWay", new String[] { "around it", "across it" }, 2, 0);
+    slider("field_edges", "the photo's edges", 0, 1, 0);
+    slider("field_wave", "a wave", 0, 1, 0);
+    slider("field_waveSize", "its length  (% of width)", 2, 60, 15).setDecimalPrecision(0);
+    onlyWhen("fieldWave");
+    slider("field_waveAngle", "its direction  (degrees, 90 up)", 0, 180, 90).setDecimalPrecision(0);
+    onlyWhen("fieldWave");
+    slider("field_swirl", "the swirls", 0, 1, 1);
+    slider("field_guide", "the guides", 0, 1, 1);
+    slider("field_reach", "their reach  (% of width)", 1, 40, 8).setDecimalPrecision(0);
+    row(2);
+    live = true;
+
     setupStart(S_COUNT);
     inSetup = false;
     // each box's title and line show unless a box above it is open; the rest only while it's open
@@ -436,13 +472,13 @@ public class Panel extends PApplet {
     header("VIEW");
     viewSection = sections - 1;
     inView = true;
-    row(VIEW_TOP + 284);
+    row(VIEW_TOP + 310);
     layerRow = cur;
     label("MAPS", 2);
     label("LAYERS", 160);
     for (int k = 0; k < 2; k++) cur.dy.set(k, 6);
     // three groups: PAINTING, with a box like the tools' (green while it's showing, red while a map
-    // is); what the map maker made; and the masses and the mesh
+    // is); what the map maker made, and the field (SETUP 6); and the masses and the mesh
     RadioButton r = cp5.addRadioButton("showWhat").setSize(16, 16).setItemsPerRow(1).setSpacingRow(6);
     for (int i = 0; i < showNames.length; i++) {
       r.addItem("showWhat " + i, i);
@@ -450,7 +486,9 @@ public class Panel extends PApplet {
     }
     // (once they're all there: each one added lays them all out again)
     for (int i = 0; i < showNames.length; i++) {
-      r.getItem(i).setPosition(i == VIEW_PAINTING ? 0 : 2, i == VIEW_PAINTING ? 0 : i < VIEW_MASSES ? 14 + 22 * i : 28 + 22 * i);
+      // ("field", last on the list, goes after "light")
+      float y = i == VIEW_PAINTING ? 0 : i == VIEW_FIELD ? 14 + 22 * VIEW_MASSES : i < VIEW_MASSES ? 14 + 22 * i : 28 + 22 * (i + 1);
+      r.getItem(i).setPosition(i == VIEW_PAINTING ? 0 : 2, y);
     }
     Toggle pt = r.getItem(VIEW_PAINTING);
     pt.setSize(20, 20).setColorBackground(toolOff).setColorForeground(toolOffHover).setColorActive(toolOn);
@@ -517,7 +555,8 @@ public class Panel extends PApplet {
     onlyWhen("on copy");
     // (in VIEW's two groups, side by side)
     for (int i = 0; i < showNames.length - 1; i++) {
-      ((RadioButton) all.get("copyWhat")).getItem(i).setPosition(i / 5 * 150, i % 5 * 22);
+      boolean field = i + VIEW_PHOTO == VIEW_FIELD;       // ("field" under the map maker's)
+      ((RadioButton) all.get("copyWhat")).getItem(i).setPosition(field ? 0 : i / 5 * 150, field ? 110 : i % 5 * 22);
     }
     // (the grey maps: in shades of one colour)
     row(24);
@@ -745,6 +784,8 @@ public class Panel extends PApplet {
     onlyWhen("light");
     slider("lightShine", "shine", 0, 1, 0.3);
     onlyWhen("light");
+    slider("lightMatte", "matte  (soft edges, light shadows)", 0, 1, 0);
+    onlyWhen("light");
     row(6);
     onlyWhen("light");
 
@@ -965,7 +1006,7 @@ public class Panel extends PApplet {
           modRow(n + "_follow", 0, 0.5, false);
           onlyWhen(steers);
         }
-        radio(n + "_around", new String[] { "around the form", "across it", "along the outline" }, 2, 0);
+        radio(n + "_around", new String[] { "around the form", "across it", "along the outline", "the field  (SETUP 6)" }, 2, 0);
         onlyWhen(steers);
       }
       curBand = 2;
@@ -1289,6 +1330,7 @@ public class Panel extends PApplet {
       : "click to make the mesh  (triangles)");
     paletteText.setText(paletteOpen || paletteDone ? paletteStatus() : "click to make a palette of " + PALETTE_SIZE + " colours");
     outlineText.setText(outlineStatus());
+    fieldText.setText(fieldStatus());
 
     // VIEW's layers: an empty one's box is white (grey while it's hidden)
     for (int i = 0; i < LAYERS; i++) {
@@ -1438,7 +1480,7 @@ public class Panel extends PApplet {
 
   // the setup boxes' colour blocks, SETUP 1 first
   int[] boxSections() {
-    return new int[] { sourceBox, massBox, outlineBox, meshBox, paletteBox };
+    return new int[] { sourceBox, massBox, outlineBox, meshBox, paletteBox, fieldBox };
   }
   Integer[] boxSecsList(int[] secs) {
     Integer[] l = new Integer[secs.length];
@@ -1447,7 +1489,7 @@ public class Panel extends PApplet {
   }
 
   boolean[] boxesDone() {
-    return new boolean[] { sourceDone, massesDone, outlineDone, meshDone, paletteDone };
+    return new boolean[] { sourceDone, massesDone, outlineDone, meshDone, paletteDone, fieldDone };
   }
 
   boolean setupComplete() {
@@ -1529,8 +1571,8 @@ public class Panel extends PApplet {
     ControllerInterface around = all.get(editing + "_around");
     ControllerInterface start = all.get(editing + "_startAt");
     if (start == null) return "";
-    String[] ways = { "around the form", "across the form", "along the outline" };
-    String way = around == null ? "" : ways[constrain((int) around.getValue(), 0, 2)] + ",   ";
+    String[] ways = { "around the form", "across the form", "along the outline", "along the field" };
+    String way = around == null ? "" : ways[constrain((int) around.getValue(), 0, 3)] + ",   ";
     int s = max(0, (int) start.getValue());
     String at = ((RadioButton) start).getItem(s).getCaptionLabel().getText();
     if (at.startsWith("weighted")) at = "weighted by " + mapNames[constrain((int) value(editing + "_startMap"), 0, mapNames.length - 1)];
@@ -1574,6 +1616,9 @@ public class Panel extends PApplet {
       want = VIEW_PAL_MASSES;
     } else if (k == S_OUTL) {
       outlineOpen = true;
+    } else if (k == S_FLD) {
+      fieldOpen = true;
+      want = VIEW_FIELD;
     }
     shownFor = want;
     if (want >= 0) {
@@ -1589,7 +1634,7 @@ public class Panel extends PApplet {
     int k = openSetup;
     if (k < 0) return;
     openSetup = -1;
-    massesOpen = meshOpen = paletteOpen = outlineOpen = false;
+    massesOpen = meshOpen = paletteOpen = outlineOpen = fieldOpen = false;
     RadioButton show = (RadioButton) all.get("showWhat");
     if (shownFor >= 0 && show.getValue() == shownFor) show.activate(showBefore == shownFor ? 0 : (int) showBefore);
     shownFor = -1;
@@ -1598,6 +1643,7 @@ public class Panel extends PApplet {
       else if (k == S_MESH) meshDone = true;
       else if (k == S_PAL) paletteDone = true;
       else if (k == S_OUTL) outlineDone = true;
+      else if (k == S_FLD) fieldDone = true;
     }
     if (k == S_PAL && recolourKind > 0) showChosen();      // RECOLOUR shows the same palette
     layoutWanted = true;
@@ -2205,12 +2251,14 @@ public class Panel extends PApplet {
       } else {
         command("source");
         sourceDone = true;
-        if (!faces[(int) e.getValue()].equals(faceName)) massesDone = meshDone = false;   // a new picture needs its masses and mesh looked at again
+        if (!faces[(int) e.getValue()].equals(faceName)) massesDone = meshDone = fieldDone = false;   // a new picture needs its masses and mesh looked at again
       }
     }
     else if (n.equals("smoothing")) command("field");
     else if (n.equals("showWhat")) command("show");
     else if (n.equals("copyMap")) command("copyMap");
+    else if (n.equals("fieldClearSwirls")) command("fieldClear swirls");
+    else if (n.equals("fieldClearGuides")) command("fieldClear guides");
     else if (n.equals("layMasses")) command("layMasses");
     else if (n.equals("massSeed")) command("massSeed");
     else if (n.startsWith("clearLayer")) command(n);
@@ -2268,6 +2316,8 @@ public class Panel extends PApplet {
     if (when.equals("noSetupOpen")) return openSetup < 0;
     if (when.equals("outlineFace")) return value("outline_kind") == 0;
     if (when.equals("outlineObjects")) return value("outline_kind") == 1;
+    if (when.equals("fieldSwirls")) return value("field_mouse") == 0;
+    if (when.equals("fieldWave")) return value("field_wave") > 0;
     if (when.equals("hasMove")) return !editing.equals("outline");
     if (when.equals("flowColour")) return value("flow_src") < 2;     // the photo or the masses
     if (when.equals("lineWander")) return value("line_kind") == 0;
@@ -2462,6 +2512,8 @@ public class Panel extends PApplet {
     po.setInt("scheme", paletteSchemeMade);
     po.setInt("hue", paletteHueMade);
     j.setJSONObject("paletteGen", po);
+    // SETUP 6: the field's swirls and guides
+    j.setJSONObject("field", fieldJSON());
     // IN AREA's palette colours
     JSONArray ap = new JSONArray();
     for (int i = 0; i < areaPick.length; i++) if (areaPick[i]) ap.append(i);
@@ -2524,6 +2576,7 @@ public class Panel extends PApplet {
       int i = java.util.Arrays.asList(faces).indexOf(j.getString("face"));
       if (i >= 0) all.get("source").setValue(i);
     }
+    if (includeSetup && j.hasKey("field")) fieldFromJSON(j.getJSONObject("field"));
     // (after the palette) RECOLOUR's swatches as loaded. The view is left as the settings have it
     chooseRecolour((int) value("recolourLayer"));
     recolourShown = recolourMap();

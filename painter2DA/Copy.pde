@@ -15,14 +15,15 @@
 // painting since they were last cleared (`painted`).
 
 // VIEW's MAPS, in the order of its list (0 is the painting itself)
-final int VIEW_PAINTING = 0, VIEW_PHOTO = 1, VIEW_MASSES = 6, VIEW_PAL_MASSES = 7, VIEW_MESH = 8, VIEW_PAL_MESH = 9, VIEW_MESH_LINES = 10;
+// ("field" is last on the list, so older saves' choices stay the same - but shown after "light")
+final int VIEW_PAINTING = 0, VIEW_PHOTO = 1, VIEW_MASSES = 6, VIEW_PAL_MASSES = 7, VIEW_MESH = 8, VIEW_PAL_MESH = 9, VIEW_MESH_LINES = 10, VIEW_FIELD = 11;
 String[] showNames = { "painting", "photo", "importance", "curvature", "depth", "light",
-  "masses (photo)", "masses (palette)", "mesh (photo)", "mesh (palette)", "mesh (lines)" };
+  "masses (photo)", "masses (palette)", "mesh (photo)", "mesh (palette)", "mesh (lines)", "field" };
 volatile String copyStatus = "";       // what COPY did last, shown by its button
 boolean painted = false;               // there's been painting since the layers were last cleared
 
 // map number m of VIEW's list as a picture, or null if it isn't ready. The map maker's are smaller
-// than the photo; "mesh (lines)" is black lines on nothing
+// than the photo; "mesh (lines)" is black lines on nothing; "field" is SETUP 6's (the FieldDesign tab)
 PImage mapPicture(int m) {
   if (m == VIEW_PHOTO) return photo;
   if (m == VIEW_MASSES) return massesImg;
@@ -30,6 +31,7 @@ PImage mapPicture(int m) {
   if (m == VIEW_MESH) return meshImg;
   if (m == VIEW_PAL_MESH) return paletteMeshImg;
   if (m == VIEW_MESH_LINES) return meshLines();
+  if (m == VIEW_FIELD) return fieldPicture();
   return maps[m - 1];                  // importance, curvature, depth, light
 }
 
@@ -42,7 +44,7 @@ boolean greyMap(int m) {
 void copyNow() {
   String was = tool;
   useTool(T_COPY);
-  int m = constrain((int) v("copyWhat") + VIEW_PHOTO, VIEW_PHOTO, VIEW_MESH_LINES);
+  int m = constrain((int) v("copyWhat") + VIEW_PHOTO, VIEW_PHOTO, VIEW_FIELD);
   int L = (int) t("layer");
   layersReady();
   if (L < 0) copyStatus = "pick a layer";

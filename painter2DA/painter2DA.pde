@@ -22,7 +22,8 @@
 // SAVE writes the painting, each layer, the paint's height (impasto),
 // SETUP 5's palette (and the masses in its colours, if they're on), and a .json of every setting
 // on the panel, into a folder of its own in the saved folder: the picture's name and the next
-// free letter (PXL_1234-A, PXL_1234-B, ... after Z, AA, AB ...), each file named the same way.
+// free letter (PXL_1234-A, PXL_1234-B, ... after Z, AA, AB ...), each file named the same way - and
+// a copy of the painting in saved/Finals, with every save's.
 // LOAD SETTINGS puts a saved .json's settings back on the panel.
 
 // ---- settings ----
@@ -51,6 +52,7 @@ volatile float outputFps = 0;
 int runSeed = 0;
 boolean around = true;       // used by the Field tab: marks go around the form, or across it
 boolean alongOutline = false; // ... or along the outline (MOVEMENT's third choice)
+                             // ... or the field (its fourth: alongDesigned, the FieldDesign tab)
 
 String[] blendNames = { "normal", "multiply", "screen", "lightest", "darkest", "add", "subtract" };
 int[] blendModes = { BLEND, MULTIPLY, SCREEN, LIGHTEST, DARKEST, ADD, SUBTRACT };
@@ -178,6 +180,7 @@ void handle(String c) {
       panel.sourceDone = true;
       panel.massesDone = false;
       panel.meshDone = false;
+      panel.fieldDone = false;
     }
     panel.newSources(isRunning ? -1 : i);
   }
@@ -200,6 +203,7 @@ void handle(String c) {
   else if (c.startsWith("clearPicks")) clearPicks(int(c.substring(11)));
   else if (c.equals("copyMap")) copyNow();
   else if (c.equals("field")) buildField(normalImg, (int) v("smoothing"));
+  else if (c.startsWith("fieldClear ")) fieldClear(c.substring(11));
   else if (c.equals("eraseArea")) eraseArea();
   else if (c.equals("layMasses")) layMasses(v("layOpacity"));
   else if (c.startsWith("clearLayer")) clearLayer(int(c.substring(10)));
@@ -362,12 +366,19 @@ String paceText(float rate) {
 }
 
 // make tool i the one painting: t() reads its settings, and the direction field goes around or
-// across the form, or along the outline, as its MOVEMENT says
+// across the form, along the outline, or the field of SETUP 6, as its MOVEMENT says
 void useTool(int i) {
   tool = TOOLS[i];
+  fieldWays();
+}
+
+// the direction field as the tool now in use's MOVEMENT says
+void fieldWays() {
   around = t("around") == 0;
   alongOutline = t("around") == 2;
+  alongDesigned = t("around") == 3;
   if (alongOutline) outlineFieldReady();
+  if (alongDesigned) designedFieldReady();
 }
 
 
@@ -387,7 +398,7 @@ PImage currentView() {
     if (p != null) return p;
   }
   if (s == VIEW_PAINTING) return canvas != null ? canvas : photo;
-  PImage p = mapPicture(constrain(s, VIEW_PHOTO, VIEW_MESH_LINES));
+  PImage p = mapPicture(constrain(s, VIEW_PHOTO, VIEW_FIELD));
   if (p == null && s == VIEW_PAL_MASSES) p = massesImg;
   if (p == null && s == VIEW_PAL_MESH) p = meshImg;
   return p != null ? p : photo;
@@ -405,9 +416,10 @@ void draw2D() {
     if (e >= 0) useTool(e);
     drawField(0, 0, width / (float) photo.width);
     tool = was;
-    around = t("around") == 0;
-    alongOutline = t("around") == 2;
+    fieldWays();
   }
+  // SETUP 6 open: its swirls and guides, over the field (the FieldDesign tab)
+  if (panel.fieldOpen) drawFieldPieces(width / (float) photo.width);
   if (panel.outlineOpen || v("viewOutline") > 0.5) drawOutlinePreview(width / (float) photo.width);
   if (panel.meshOpen) drawMeshPreview(width / (float) photo.width);     // the mesh's triangles
 }
@@ -420,6 +432,7 @@ void saveAll() {
   String base = saveFolder();
   if (canvas != null) {
     canvas.save(base + ".png");
+    copyToFinals(base + ".png");
     for (int i = 0; i < LAYERS; i++) layerPicture(i).save(base + "-layer" + LAYER_NAMES[i] + ".png");
     combineHeights();
     heightAll.save(base + "-height.png");
@@ -447,6 +460,18 @@ String saveFolder() {
     if (f.exists()) continue;
     f.mkdirs();
     return f.getPath().replace('\\', '/') + "/" + name;
+  }
+}
+
+// the painting (all the layers combined) copied into saved/Finals as well, which has every save's in one
+// place - made if it isn't there
+void copyToFinals(String png) {
+  try {
+    java.io.File from = new java.io.File(png), dir = new java.io.File(sketchPath("saved"), "Finals");
+    dir.mkdirs();
+    java.nio.file.Files.copy(from.toPath(), new java.io.File(dir, from.getName()).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+  } catch (Exception e) {
+    println("couldn't copy the painting into saved/Finals: " + e);
   }
 }
 
@@ -487,9 +512,14 @@ void mousePressed() {
       + (v("layerOn" + (int) v(n + "_layer")) < 0.5 ? " HIDDEN" : "") + ")";
   }
   println(s);
+  float px = mouseX * photo.width / (float) width, py = mouseY * photo.height / (float) height;
+  // SETUP 6 open: the mouse edits the field's swirls and guides (the FieldDesign tab)
+  if (panel.fieldOpen) {
+    fieldPressed(px, py, mouseButton);
+    return;
+  }
   if (panel.picking == panel.PICK_NONE) return;
   pickClick = true;
-  float px = mouseX * photo.width / (float) width, py = mouseY * photo.height / (float) height;
   int kind = pickingPatches();
   if (kind >= 0) {
     patchPressed(kind, px, py);
@@ -504,6 +534,10 @@ void mousePressed() {
 }
 
 void mouseDragged() {
+  if (panel.fieldOpen) {
+    fieldDragged(mouseX * photo.width / (float) width, mouseY * photo.height / (float) height);
+    return;
+  }
   int k = pickingPatches();
   if (!pickClick || k < 0) return;
   float sx = photo.width / (float) width, sy = photo.height / (float) height;
@@ -512,6 +546,7 @@ void mouseDragged() {
 
 void mouseReleased() {
   pickClick = false;
+  fieldReleased();
 }
 
 void keyPressed() {

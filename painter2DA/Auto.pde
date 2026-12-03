@@ -23,7 +23,7 @@ void autoStep() {
     JSONObject s = autoScript.getJSONObject("setup");
     panel.applySettings(s, true);
     panel.sourceDone = panel.massesDone = panel.outlineDone = panel.meshDone = true;
-    panel.paletteDone = true;
+    panel.paletteDone = panel.fieldDone = true;
     println("auto: " + p + " - " + s.getString("face"));
     autoStage = -1;
     return;

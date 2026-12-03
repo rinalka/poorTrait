@@ -112,6 +112,7 @@ void finish(PGraphics c) {
   impastoShader.set("heights", heightAll);
   impastoShader.set("relief", mostImpasto());
   impastoShader.set("gloss", v("lightShine"));
+  impastoShader.set("matte", v("lightMatte"));
   impastoShader.set("toLight", cos(from) * cos(up), -sin(from) * cos(up), sin(up));
   impastoShader.set("flipY", boxFlipY);
   finished.beginDraw();
