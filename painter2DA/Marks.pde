@@ -12,6 +12,8 @@ HashMap<String, Integer> gridAt = new HashMap<String, Integer>();   // how far e
 // the grid starts (MOVEMENT's "start at: grid") back at the top left, for another pass
 void restartGrid() {
   gridAt.clear();
+  restartTris();       // (and the knife's one per triangle - the Knife tab)
+  restartBlobs();      // (and the splatter's fill a blob - the Blobs tab)
 }
 
 // The tools (the panel's column 2), in the order they paint. Each has its own settings - its
@@ -29,6 +31,11 @@ float t(String name) {
 }
 
 void paintMark(PGraphics g) {
+  // the knife's "one per triangle": its own place and size (the Knife tab)
+  if (tool.equals("knife") && t("perTri") > 0.5) {
+    if (paintTriKnife(g)) markCount++;
+    return;
+  }
   float[] s = startPoint();
   if (s == null) return;
   float x = s[0], y = s[1];

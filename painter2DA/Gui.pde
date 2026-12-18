@@ -102,7 +102,8 @@ public class Panel extends PApplet {
   // ... but for these, which work (and show) all the same
   String[] alwaysButtons = { "saveNow", "loadSettings" };
   java.util.HashSet<String> setupGroup = new java.util.HashSet<String>();
-  int viewSection, autoSection, recolourSection, lightSection;      // (all coloured like VIEW)
+  int viewSection, autoSection, recolourSection, lightSection, mergeSection;      // (all coloured like VIEW)
+  Textlabel mergeText;                // MERGE: what it did last
   float shownFor = -1;                // the view an open box switched to
   int boxRed = 0xFFD9B8B4, boxGreen = 0xFFBBD3B6;   // a setup box's block: not done, done
   Textlabel boxTitle, sourceText, massText, meshText;
@@ -472,7 +473,7 @@ public class Panel extends PApplet {
     header("VIEW");
     viewSection = sections - 1;
     inView = true;
-    row(VIEW_TOP + 310);
+    row(VIEW_TOP + 332);
     layerRow = cur;
     label("MAPS", 2);
     label("LAYERS", 160);
@@ -486,8 +487,9 @@ public class Panel extends PApplet {
     }
     // (once they're all there: each one added lays them all out again)
     for (int i = 0; i < showNames.length; i++) {
-      // ("field", last on the list, goes after "light")
-      float y = i == VIEW_PAINTING ? 0 : i == VIEW_FIELD ? 14 + 22 * VIEW_MASSES : i < VIEW_MASSES ? 14 + 22 * i : 28 + 22 * (i + 1);
+      // ("field", near the end of the list, goes after "light"; "blobs", last, after "masses (palette)")
+      int at = i == VIEW_BLOBS ? VIEW_PAL_MASSES + 1 : i > VIEW_PAL_MASSES ? i + 1 : i;
+      float y = i == VIEW_PAINTING ? 0 : i == VIEW_FIELD ? 14 + 22 * VIEW_MASSES : i < VIEW_MASSES ? 14 + 22 * i : 28 + 22 * (at + 1);
       r.getItem(i).setPosition(i == VIEW_PAINTING ? 0 : 2, y);
     }
     Toggle pt = r.getItem(VIEW_PAINTING);
@@ -556,7 +558,8 @@ public class Panel extends PApplet {
     // (in VIEW's two groups, side by side)
     for (int i = 0; i < showNames.length - 1; i++) {
       boolean field = i + VIEW_PHOTO == VIEW_FIELD;       // ("field" under the map maker's)
-      ((RadioButton) all.get("copyWhat")).getItem(i).setPosition(field ? 0 : i / 5 * 150, field ? 110 : i % 5 * 22);
+      boolean blobs = i + VIEW_PHOTO == VIEW_BLOBS;       // ("blobs" under the mesh's)
+      ((RadioButton) all.get("copyWhat")).getItem(i).setPosition(field ? 0 : blobs ? 150 : i / 5 * 150, field || blobs ? 110 : i % 5 * 22);
     }
     // (the grey maps: in shades of one colour)
     row(24);
@@ -588,16 +591,28 @@ public class Panel extends PApplet {
     toolSlider("ragged", "ragged edges", 0, 1, 0.5);
     toolSlider("taper", "pointed end", 0, 1, 1);
     toolSlider("curving", "bend along the form", 0, 1, 0.5);
+    onlyWhen("on brush&follows brush");      // (no following, no bending)
 
     toolBox(1, false);
     toolSlider("perFrame", "marks per frame", 1, 400, 20).setDecimalPrecision(0);
+    // per triangle (the Knife tab's paintTriKnife): one mark on each of the mesh's triangles, its size
+    // the triangle's, swung round one of its corners - so no size, width or leaf, and no MOVEMENT
+    row(24);
+    toggle("knife_perTri", "one per triangle, swung round a corner  (mesh)", false, 0);
+    onlyWhen("on knife");
+    toolSlider("triOver", "bigger than its triangle", 0, 0.6, 0.15);
+    onlyWhen("on knife&knifeTri");
     toolSlider("size", "size (pixels, longest)", 4, 400, 110).setDecimalPrecision(0);
+    onlyWhen("on knife&knifeFree");
     toolModRow("size", 1, 0.8, true);
+    onlyWhen("on knife&knifeFree");
     toolSlider("width", "width (share of length)", 0.05, 1, 0.35);
+    onlyWhen("on knife&knifeFree");
     toolSlider("ragged", "ragged edges", 0, 1, 0.5);
     toolSlider("streaks", "streaks of a second colour", 0, 1, 0.4);
-    onlyWhen("on knife&knifeFlat");
+    onlyWhen("on knife&knifeFlat&knifeFree");
     toolSlider("leaf", "leaf shapes", 0, 1, 0.35);
+    onlyWhen("on knife&knifeFree");
     toolSlider("ridge", "ridge along the edge", 0, 1, 0.5);
 
     // the sponge (the Sponge tab): the chunk, and how it's dabbed
@@ -631,28 +646,43 @@ public class Panel extends PApplet {
     // the splatter: what its drops are - any mix of round splatter drops, dots, dashes and
     // triangles - then the cluster settings they all share
     toolBox(2, false);
+    // "fill a blob" (the Blobs tab): each splat one blob of paint the shape of a blob of the masses,
+    // instead of a cluster of drops - so none of the drops' settings
+    row(24);
+    toggle("splat_blob", "fill a blob  (masses) - one splat, the blob's shape", false, 0);
+    onlyWhen("on splat");
     row(26);
     toggle("splat_kSplat", "splatter", true, 0);
     toggle("splat_kDots", "dots", false, 84);
     toggle("splat_kDashes", "dashes", false, 150);
     toggle("splat_kTris", "triangles", false, 230);
-    onlyWhen("on splat");
+    onlyWhen("on splat&splatDrops");
     toolSlider("rate", "clusters per frame", 0.05, 10, 0.5);
+    toolSlider("blobOver", "spill past the blob", 0, 0.5, 0.06);
+    onlyWhen("on splat&splatBlob");
+    toolSlider("blobWobble", "wobbly edge", 0, 1, 0.4);
+    onlyWhen("on splat&splatBlob");
+    toolSlider("blobDip", "lower in the middle  (impasto)", 0, 1, 0.5);
+    onlyWhen("on splat&splatBlob");
     toolSlider("drops", "drops per cluster", 0, 200, 40).setDecimalPrecision(0);
+    onlyWhen("on splat&splatDrops");
     toolSlider("size", "size (biggest splat)", 2, 120, 24).setDecimalPrecision(0);
-    onlyWhen("on splat&splatFree");
+    onlyWhen("on splat&splatFree&splatDrops");
     // (IN AREA's Tri Centers and Vertices: how big a drop is beside its triangle)
     toolSlider("triSize", "size  (1 = fits its tri)", 0.1, 4, 1);
-    onlyWhen("on splat&splatSites");
+    onlyWhen("on splat&splatSites&splatDrops");
     toolSlider("big", "how many big drops", 0, 1, 0.3);
-    onlyWhen("on splat&splatFree");
+    onlyWhen("on splat&splatFree&splatDrops");
     toolSlider("scatter", "scatter", 5, 400, 60).setDecimalPrecision(0);
+    onlyWhen("on splat&splatDrops");
     toolSlider("trails", "flung trails", 0, 1, 0.3);
-    onlyWhen("on splat&splatFree");
+    onlyWhen("on splat&splatFree&splatDrops");
     toolSlider("vary", "drop colour variation", 0, 0.5, 0.1);
     onlyWhen("on splat&splatFlat");
     toolSlider("drip", "drips", 0, 1, 0);
+    onlyWhen("on splat&splatDrops");
     toolSlider("dripLength", "drip length", 10, 400, 120).setDecimalPrecision(0);
+    onlyWhen("on splat&splatDrops");
 
     // lines (the Lines tab): wandering lines, or a line along the light map's darkest creases (the Creases tab)
     toolBox(3, false);
@@ -845,6 +875,33 @@ public class Panel extends PApplet {
     onlyWhen("recolour");
     row(4);
 
+    // MERGE, under RECOLOUR (the Layers tab's mergeLayers): the first layer's paint put into the second,
+    // over or under it as they're stacked, and the first left empty. Its title line has a box like LIGHT's
+    sections++;
+    mergeSection = sections - 1;
+    row(31);
+    Toggle mo = cp5.addToggle("mergeOpen").setSize(20, 20).setValue(false);
+    mo.setColorBackground(toolOff).setColorForeground(toolOffHover).setColorActive(toolOn);
+    mo.setCaptionLabel("MERGE");
+    mo.getCaptionLabel().align(ControlP5.RIGHT_OUTSIDE, ControlP5.CENTER).setPaddingX(8);
+    register("mergeOpen", mo);
+    put(mo, 0, 6);
+    row(26);
+    label("first", 0);
+    radioAt("mergeFrom", LAYER_NAMES, -1, 60, 36);
+    onlyWhen("merge");
+    row(26);
+    label("into", 0);
+    radioAt("mergeInto", LAYER_NAMES, -1, 60, 36);
+    onlyWhen("merge");
+    row(32);
+    button("mergeNow", "MERGE", 0, 80);
+    mergeText = cp5.addTextlabel("mergeText").setText("").setColorValue(dark);
+    put(mergeText, 88, 6);
+    onlyWhen("merge");
+    row(4);
+    onlyWhen("merge");
+
     // ---------------------------------------------------- column 3: APPLY, MOVEMENT, COLOUR
     // ... of the tool chosen in column 2. Every tool has its own set; only the chosen one's shows
     column();
@@ -1000,14 +1057,17 @@ public class Panel extends PApplet {
       if (!n.equals("splat") && !n.equals("flow") && !n.equals("sponge")) {
         // (LINES' darkest creases go where the creases do)
         String steers = "edit " + n + (n.equals("line") ? "&lineWander" : "");
+        // (the brush's and knife's marks go every which way at 0, so which way the form goes, and a
+        // map turning it down, do nothing then)
+        String followed = steers + (i <= 1 ? "&follows " + n : "");
         slider(n + "_follow", "follow the form", 0, 1, followDefault[i]);
         onlyWhen(steers);
         if (i <= 1) {
           modRow(n + "_follow", 0, 0.5, false);
-          onlyWhen(steers);
+          onlyWhen(followed);
         }
         radio(n + "_around", new String[] { "around the form", "across it", "along the outline", "the field  (SETUP 6)" }, 2, 0);
-        onlyWhen(steers);
+        onlyWhen(followed);
       }
       curBand = 2;
       row(20);
@@ -1025,12 +1085,13 @@ public class Panel extends PApplet {
       label("map", 12);
       list(n + "_startMap", mapNames, 1, 50, 120);
       toggle(n + "_startInv", "invert", false, 182);
+      cur.itemWhen.set(cur.itemWhen.size() - 1, "startMapped " + n);   // (nothing to invert with no map)
       onlyWhen("edit " + n + "&weighted " + n);
       slider(n + "_spread", "spread round the mouse", 0, 300, 60).setDecimalPrecision(0);
       onlyWhen("edit " + n + "&mouse " + n);
     }
     ArrayList<Row> moveCol = columns.get(columns.size() - 1);
-    for (int i = moveRows; i < moveCol.size(); i++) moveCol.get(i).when += "&makesMarks&moveOpen";
+    for (int i = moveRows; i < moveCol.size(); i++) moveCol.get(i).when += "&makesMarks&moveOpen&hasMove";
     curBand = 0;
     row(6);
     onlyWhen("hasMove");
@@ -1058,11 +1119,13 @@ public class Panel extends PApplet {
       slider(n + "_mix", "mix: share from the canvas", 0, 1, 0.5);
       onlyWhen("edit " + n + "&mix " + n);
       if (i <= 2) {
+        // (picking up "random", every brush or knife mark is one accent colour, whatever it carries)
+        String carries = "edit " + n + (i <= 1 ? "&picksUp " + n : "");
         row(20);
         label("carry", 0);
-        onlyWhen("edit " + n);
+        onlyWhen(carries);
         radio(n + "_carry", new String[] { "one colour", "start to end", "two colours", "chunk", "copy", "expChunk  (zone)", "expTwo  (zone)" }, 3, n.equals("splat") ? 0 : 1);
-        onlyWhen("edit " + n);
+        onlyWhen(carries);
       }
       if (n.equals("splat")) {
         // a cluster's paint from one spot, the cluster at another (the Splatter tab)
@@ -1074,28 +1137,32 @@ public class Panel extends PApplet {
         slider(n + "_contrast", "contrast with the photo", 0, 1, contrastDefault[i]);
         onlyWhen(n.equals("splat") ? "edit splat&splatFlat" : "edit " + n);
       }
+      // (the brush's and knife's chunk, copy and expChunk put the picture down as it is - no colours to jitter)
+      String jitters = "edit " + n + (i <= 1 ? "&jitters " + n : "");
       slider(n + "_jitterH", "hue jitter", 0, 0.2, 0.02);
-      onlyWhen("edit " + n);
+      onlyWhen(jitters);
       slider(n + "_jitterS", "saturation jitter", 0, 0.5, 0.06);
-      onlyWhen("edit " + n);
+      onlyWhen(jitters);
       slider(n + "_jitterB", "brightness jitter", 0, 0.5, 0.08);
-      onlyWhen("edit " + n);
+      onlyWhen(jitters);
+      // (picking up "random", every mark is an accent already)
       slider(n + "_accentChance", "accent chance", 0, 1, 0);
-      onlyWhen("edit " + n);
+      onlyWhen("edit " + n + "&picksUp " + n);
     }
-    // the accent colours: each accent is a new colour, picked at random between these limits
+    // the accent colours: each accent is a new colour, picked at random between these limits. (Shared
+    // by every tool, but only shown while the tool chosen makes accents)
     row(20);
     label("accent colours  (all tools) - at random between", 0);
-    onlyWhen("hasColour");
+    onlyWhen("hasColour&accents");
     row(12);
     accentBar = cur;
-    onlyWhen("hasColour");
+    onlyWhen("hasColour&accents");
     range("accentHue", "hue  (degrees)", 0, 360, 0, 25);
-    onlyWhen("hasColour");
+    onlyWhen("hasColour&accents");
     range("accentSat", "saturation  (%)", 0, 100, 70, 95);
-    onlyWhen("hasColour");
+    onlyWhen("hasColour&accents");
     range("accentBri", "brightness  (%)", 0, 100, 60, 85);
-    onlyWhen("hasColour");
+    onlyWhen("hasColour&accents");
     row(6);
     onlyWhen("hasColour");
 
@@ -1158,7 +1225,7 @@ public class Panel extends PApplet {
     colorMode(RGB, 255);
     for (int i = 0; i < layerSection.length; i++) blockColour[layerSection[i]] = LAYER_COLOURS[i];
     for (int i = 0; i < TOOLS.length; i++) blockColour[toolSection[i]] = TOOL_COLOURS[i];
-    for (int s : new int[] { viewSection, autoSection, recolourSection, lightSection }) blockColour[s] = viewBase;
+    for (int s : new int[] { viewSection, autoSection, recolourSection, lightSection, mergeSection }) blockColour[s] = viewBase;
     layout();
     ready = true;
   }
@@ -1203,8 +1270,8 @@ public class Panel extends PApplet {
       rect(block[i][0] - 8, block[i][1], colW - 12, block[i][2] - block[i][1], 8);
     }
     drawBands();
-    // what's in AUTOMATION, RECOLOUR and LIGHT, on one of VIEW's blues
-    for (int s : new int[] { autoSection, recolourSection, lightSection }) {
+    // what's in AUTOMATION, RECOLOUR, LIGHT and MERGE, on one of VIEW's blues
+    for (int s : new int[] { autoSection, recolourSection, lightSection, mergeSection }) {
       float[] b = block[s];
       if (b == null || b[2] - b[1] < 40) continue;       // (only its title)
       fill(layersBlue);
@@ -1283,6 +1350,7 @@ public class Panel extends PApplet {
     buttonColour(stepButton, color(60), color(70, 130, 200), !(isRunning && isPaused) || mapShown);
     paceSlider.getValueLabel().setText(paceText(paceRate(value("pace"))));
     copyText.setText(copyStatus);
+    mergeText.setText(mergeStatus);
     zoneText.setText(zoneStatus);
     // the zone's level ranges: the handles' numbers rounded, as the levels used are (a range only gets as
     // near a whole number as its pixels let it - 11.96 for 12)
@@ -1292,6 +1360,7 @@ public class Panel extends PApplet {
       r.setHighValueLabel(str(round(r.getHighValue())));
     }
     eraseText.setText(eraseStatus);
+    greyCarry();
     for (String n : new String[] { "copy", "scrape" }) {
       int p = round(value(n + "_edgeFade"));
       ((Slider) all.get(n + "_edgeFade")).getCaptionLabel().setText(p == 0 ? "no fade" : abs(p) + (p < 0 ? " pixels inside" : " pixels outside"));
@@ -1424,6 +1493,7 @@ public class Panel extends PApplet {
         java.util.List<Toggle> items = ((RadioButton) c).getItems();
         for (int i = 0; i < items.size(); i++) {
           if (onLabel(items.get(i), ((RadioButton) c).getPosition())) {
+            if (items.get(i).isLock()) return;      // (a greyed-out choice)
             ((RadioButton) c).activate(i);
             if (c == all.get(editing + "_layer") || c == all.get(editing + "_inArea")) layerClicked = true;
             layoutWanted = true;
@@ -2262,6 +2332,7 @@ public class Panel extends PApplet {
     else if (n.equals("layMasses")) command("layMasses");
     else if (n.equals("massSeed")) command("massSeed");
     else if (n.startsWith("clearLayer")) command(n);
+    else if (n.equals("mergeNow")) command("mergeLayers " + (int) value("mergeFrom") + " " + (int) value("mergeInto"));
     else if (n.startsWith("layerUp")) command("moveLayer " + n.substring(7) + " 1");
     else if (n.startsWith("layerDown")) command("moveLayer " + n.substring(9) + " -1");
     // switching a tool on chooses it, so its settings show, and switches the others off
@@ -2300,6 +2371,7 @@ public class Panel extends PApplet {
     if (when.startsWith("one ")) return value(when.substring(4) + "_one") > 0.5;
     if (when.equals("recolour")) return value("recolourOpen") > 0.5;
     if (when.equals("light")) return value("lightOpen") > 0.5;
+    if (when.equals("merge")) return value("mergeOpen") > 0.5;
     if (when.startsWith("lightLayer ")) return round(value("lightLayer")) == Integer.parseInt(when.substring(11));
     if (when.equals("recolourLayers")) return recolourKind == 0;
     if (when.equals("recolourPal")) return recolourKind > 0 && value("recolourOpen") > 0.5;
@@ -2318,7 +2390,9 @@ public class Panel extends PApplet {
     if (when.equals("outlineObjects")) return value("outline_kind") == 1;
     if (when.equals("fieldSwirls")) return value("field_mouse") == 0;
     if (when.equals("fieldWave")) return value("field_wave") > 0;
-    if (when.equals("hasMove")) return !editing.equals("outline");
+    if (when.equals("hasMove")) return !editing.equals("outline") && !(editing.equals("knife") && value("knife_perTri") > 0.5);
+    if (when.equals("knifeTri")) return value("knife_perTri") > 0.5;
+    if (when.equals("knifeFree")) return value("knife_perTri") < 0.5;
     if (when.equals("flowColour")) return value("flow_src") < 2;     // the photo or the masses
     if (when.equals("lineWander")) return value("line_kind") == 0;
     if (when.equals("lineCreases")) return value("line_kind") == 1;
@@ -2328,6 +2402,8 @@ public class Panel extends PApplet {
     if (when.equals("knifeFlat")) return !carryTextured((int) value("knife_carry"));   // chunk and copy have no streaks
     if (when.equals("splatSites")) return value("splat_inArea") >= AREA_TRI_CENTERS;
     if (when.equals("splatFree")) return value("splat_inArea") < AREA_TRI_CENTERS;
+    if (when.equals("splatBlob")) return value("splat_blob") > 0.5;
+    if (when.equals("splatDrops")) return value("splat_blob") < 0.5;
     if (when.equals("splatFlat")) return !carryTextured((int) value("splat_carry"));   // (nor colours to vary)
     if (when.startsWith("along ")) return value(when.substring(6) + "_along") > 0.5;
     if (when.startsWith("mix ")) return value(when.substring(4) + "_pickup") == 2;
@@ -2340,7 +2416,37 @@ public class Panel extends PApplet {
     if (when.equals("areaPatches")) return areaPatches();
     if (when.equals("areaParts")) return areaKind() == PICK_PARTS;
     if (when.startsWith("map ")) return value(when.substring(4) + "_by") > 0;   // a "by" row with a map chosen
+    // (options that do nothing with others as they are)
+    if (when.startsWith("follows ")) return value(when.substring(8) + "_follow") > 0;
+    if (when.startsWith("picksUp ")) return value(when.substring(8) + "_pickup") != PICK_RANDOM;
+    if (when.startsWith("startMapped ")) return value(when.substring(12) + "_startMap") > 0;
+    if (when.startsWith("jitters ")) return jitters(when.substring(8));
+    if (when.equals("accents")) return value(editing + "_pickup") == PICK_RANDOM || value(editing + "_accentChance") > 0;
     return true;
+  }
+
+  // whether the brush's or knife's jitter does anything: its colours are jittered, but chunk, copy and
+  // expChunk put the picture down as it is - unless it's an accent (always one colour), or the knife's
+  // ridge (a colour from the paint)
+  boolean jitters(String n) {
+    if (!carryTextured((int) value(n + "_carry"))) return true;
+    if (value(n + "_pickup") == PICK_RANDOM || value(n + "_accentChance") > 0) return true;
+    return n.equals("knife") && value("knife_ridge") > 0;
+  }
+
+  // carry's expChunk and expTwo are chunk and two colours till the zone is expanded (APPLY, the Zone
+  // tab): greyed out and locked till then. Each frame, as the rest of the panel's locks can change them
+  void greyCarry() {
+    boolean expand = value("zoneExpand") > 0.5;
+    for (String n : new String[] { "brush", "knife", "splat" }) {
+      java.util.List<Toggle> items = ((RadioButton) all.get(n + "_carry")).getItems();
+      for (int k = EXP_CHUNK; k <= EXP_TWO; k++) {
+        Toggle t = items.get(k);
+        t.setLock(gated || listOpen || !expand);
+        t.getCaptionLabel().setColor(expand ? dark : color(150));
+        t.setColorBackground(expand ? color(60) : color(165));
+      }
+    }
   }
 
   // (0 for a control a tool doesn't have - COPY has no "copy_opacity")

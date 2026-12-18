@@ -232,3 +232,150 @@ color averageUnder(Blade b, Paint p) {
   }
   return p.vary(color(r / n, gr / n, bl / n));
 }
+
+// ---------------------------------------------------------------- one per triangle
+// The knife's "one per triangle" (its box's toggle): the mesh's triangles (SETUP 4) one at a time, in
+// a shuffled order, one mark each. The knife lands on one of the triangle's corners and, with that
+// corner held, swings round from one of its sides to the other - so the paint is a fan the shape of
+// the triangle, reaching a little past its far side and a little round each side ("bigger than its
+// triangle"). Its far edge is ragged ("ragged edges"), and the side it ends on gets the ridge. Chunk
+// smears the paint from the side it starts on, round the swing. Once every triangle has had its mark,
+// it stops till RUN or CARRY ON (as the grid does)
+IntList triOrder = new IntList();
+int triAt = 0;
+MeshResult triOrderFor;
+
+void restartTris() {
+  triAt = 0;
+  triOrderFor = null;       // (shuffled again too)
+}
+
+// the next triangle's mark; false when there's none (no mesh, or every triangle's had one)
+boolean paintTriKnife(PGraphics g) {
+  MeshResult m = meshShown;
+  if (m == null || m.tri == null || m.tri.size() < 6) return false;
+  int n = m.tri.size() / 6;
+  if (m != triOrderFor) {
+    triOrder.clear();
+    for (int i = 0; i < n; i++) triOrder.append(i);
+    triOrder.shuffle(this);
+    triAt = 0;
+    triOrderFor = m;
+  }
+  // IN AREA: by the triangle's middle
+  int a = areaWay();
+  boolean areaOn = a > 0 && areaReady();
+  while (triAt < n) {
+    int k = triOrder.get(triAt++);
+    float[] p = new float[6];
+    for (int j = 0; j < 6; j++) p[j] = m.tri.get(k * 6 + j);
+    float mx = (p[0] + p[2] + p[4]) / 3, my = (p[1] + p[3] + p[5]) / 3;
+    if (areaOn && inArea(mx, my) != (a == 1)) continue;
+    swingKnife(g, p, newPaint(toolAlpha(mx, my)));
+    return true;
+  }
+  if (triAt == n) {
+    println("knife: every triangle has its mark - RUN or CARRY ON starts again");
+    triAt = n + 1;
+  }
+  return false;
+}
+
+// the swing over triangle p (x1, y1, x2, y2, x3, y3)
+void swingKnife(PGraphics g, float[] p, Paint paint) {
+  // the corner held, and the two the knife swings between (which one it starts at, at random)
+  int c = (int) random(3);
+  float px = p[c * 2], py = p[c * 2 + 1];
+  int s = random(1) < 0.5 ? (c + 1) % 3 : (c + 2) % 3, e = 3 - c - s;
+  float sx = p[s * 2], sy = p[s * 2 + 1], ex = p[e * 2], ey = p[e * 2 + 1];
+  float a0 = atan2(sy - py, sx - px), a1 = atan2(ey - py, ex - px);
+  float sweep = a1 - a0;
+  while (sweep > PI) sweep -= TWO_PI;
+  while (sweep < -PI) sweep += TWO_PI;
+  if (abs(sweep) < 1e-3) return;
+  // bigger than the triangle: further out, and round past each side
+  float over = t("triOver");
+  float from = a0 - sweep * over * 0.5, to = a0 + sweep * (1 + over * 0.5);
+  float rough = t("ragged") * 1.5, seed = random(1000);
+  int steps = max(8, ceil(abs(to - from) * 24));
+
+  // how far the knife reaches at each angle: to the far side, and past it
+  float[] rad = new float[steps + 1], ang = new float[steps + 1];
+  for (int i = 0; i <= steps; i++) {
+    float th = lerp(from, to, i / (float) steps);
+    ang[i] = th;
+    // where the line from the held corner at angle th meets the far side (s to e) - kept to the
+    // sides' own angles past them, for the overshoot round each side
+    float thIn = a0 + constrain((th - a0) / sweep, 0, 1) * sweep;
+    float dx = cos(thIn), dy = sin(thIn);
+    float fx = ex - sx, fy = ey - sy;
+    float den = dx * fy - dy * fx;
+    float r = abs(den) < 1e-6 ? max(dist(px, py, sx, sy), dist(px, py, ex, ey))
+      : ((sx - px) * fy - (sy - py) * fx) / den;
+    float ragged = 1 + rough * 0.25 * (noise(seed, i * 0.25) - 0.5);
+    rad[i] = max(1, r) * (1 + over) * ragged;
+  }
+
+  // the colours it loads: one - the middle; start to end - by its first side and its last;
+  // two colours - by the held corner and the far side
+  float cx = (p[0] + p[2] + p[4]) / 3, cy = (p[1] + p[3] + p[5]) / 3;
+  if (paint.carry == ONE) paint.c0 = paint.pick(cx, cy);
+  else if (paint.carry == START_END) {
+    paint.c0 = paint.pick(lerp(px, sx, 0.6), lerp(py, sy, 0.6));
+    paint.c1 = paint.pick(lerp(px, ex, 0.6), lerp(py, ey, 0.6));
+  } else if (paint.carry == TWO) {
+    paint.c0 = paint.pick(lerp(px, cx, 0.5), lerp(py, cy, 0.5));
+    paint.c1 = paint.pick(lerp(cx, (sx + ex) / 2, 0.5), lerp(cy, (sy + ey) / 2, 0.5));
+  }
+
+  // the fan: a strip from the held corner out to the far edge, round the swing. (Chunk: each point's
+  // paint from where it would be at the start of the swing)
+  float alpha = paint.alpha;
+  int rings = 4;
+  for (int ri = 0; ri < rings; ri++) {
+    float f0 = ri / (float) rings, f1 = (ri + 1) / (float) rings;
+    paint.begin(g);
+    for (int i = 0; i <= steps; i++) {
+      float t = i / (float) steps, ca = cos(ang[i]), sa = sin(ang[i]), c0 = cos(from), s0 = sin(from);
+      float r0 = rad[i] * f0, r1 = rad[i] * f1;
+      paint.vertex(g, px + ca * r0, py + sa * r0, px + c0 * r0, py + s0 * r0, t, f0, alpha);
+      paint.vertex(g, px + ca * r1, py + sa * r1, px + c0 * r1, py + s0 * r1, t, f1, alpha);
+    }
+    paint.end(g);
+  }
+
+  // the ridge, along the side it ends on: lighter if that edge faces the light (from the upper left)
+  float ridge = t("ridge");
+  if (ridge > 0) {
+    float dir = sweep > 0 ? 1 : -1;                // the way it swung: the end edge faces that way
+    float nx = -sin(to) * dir, ny = cos(to) * dir;
+    boolean lit = nx * -0.7 + ny * -0.7 > 0;
+    Paint rp = paint.flat(lerpColor(paint.pick(cx, cy), lit ? color(255) : color(0), 0.7 * ridge));
+    float back = min(abs(to - from) * 0.08, radians(4)) * dir;
+    rp.begin(g);
+    for (int k = 0; k <= 6; k++) {
+      float r = rad[steps] * k / 6.0;
+      rp.vertex(g, px + cos(to - back) * r, py + sin(to - back) * r, 0, 0, 0, 0, alpha * 0.3 * ridge);
+      rp.vertex(g, px + cos(to) * r, py + sin(to) * r, 0, 0, 0, 0, alpha * ridge);
+    }
+    rp.end(g);
+  }
+
+  // its thickness (the Impasto tab): a slab, highest along the side it ends on, thinning at the far edge
+  if (shaping) {
+    float[] across = { 0, 0.2, 0.4, 0.6, 0.8, 0.92, 1 };
+    float[] row = null;
+    for (int i = 0; i <= steps; i++) {
+      float t = i / (float) steps, ca = cos(ang[i]), sa = sin(ang[i]);
+      float[] next = new float[across.length * 3];
+      for (int k = 0; k < across.length; k++) {
+        float r = rad[i] * across[k];
+        next[k * 3] = px + ca * r;
+        next[k * 3 + 1] = py + sa * r;
+        next[k * 3 + 2] = (0.55 + 0.45 * t * t) * (across[k] > 0.9 ? 0.6 : 1);
+      }
+      if (row != null) shapeRows(row, next, alpha, alpha);
+      row = next;
+    }
+  }
+}

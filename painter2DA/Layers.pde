@@ -81,6 +81,61 @@ void clearLayer(int i) {
   layerChanged[i] = false;
 }
 
+// MERGE (the panel's box under RECOLOUR): the first layer's paint put into the second, and the first
+// left empty. They keep their places in the stack: the first goes over the second's paint if it's above
+// it in the stack, under it if it's below, so the two look as they did together. The first's
+// transparency goes in with its paint (and its height); its other settings (blend, gap, light,
+// RECOLOUR's changes) don't - the merged paint takes the second's
+volatile String mergeStatus = "";
+PGraphics mergeSnap;              // the second layer as it was, when the first goes under it
+
+void mergeLayers(int from, int into) {
+  if (from < 0 || into < 0) { mergeStatus = "choose both layers"; return; }
+  if (from == into) { mergeStatus = "choose two different layers"; return; }
+  layersReady();
+  float solid = 1 - v("layerSeeThrough" + from), op = 255 * solid;
+  boolean under = layerPosition(from) < layerPosition(into);
+  PGraphics g = layers[into];
+  if (under) {
+    mergeSnap = photoSized(mergeSnap);
+    mergeSnap.beginDraw();
+    mergeSnap.clear();
+    mergeSnap.blendMode(REPLACE);
+    mergeSnap.image(g, 0, 0);
+    mergeSnap.blendMode(BLEND);
+    mergeSnap.endDraw();
+    g.beginDraw();
+    g.clear();
+    g.endDraw();
+  }
+  g.beginDraw();
+  PGL pgl = g.beginPGL();
+  blendLayer(pgl, 0);             // premultiplied, as composite() lays them
+  g.tint(op, op);
+  g.image(layers[from], 0, 0);
+  g.noTint();
+  if (under) g.image(mergeSnap, 0, 0);
+  g.flush();
+  g.endPGL();
+  g.endDraw();
+  // the heights add up, as the paint lies one on the other
+  PGraphics h = heights[into];
+  h.beginDraw();
+  pgl = h.beginPGL();
+  pgl.blendEquation(PGL.FUNC_ADD);
+  pgl.blendFuncSeparate(PGL.ONE, PGL.ONE, PGL.ONE, PGL.ONE);
+  h.tint(op, op);
+  h.image(heights[from], 0, 0);
+  h.flush();
+  h.endPGL();
+  h.noTint();
+  h.endDraw();
+  clearLayer(from);
+  layerChanged[into] = true;
+  mergeStatus = LAYER_NAMES[from] + " merged into " + LAYER_NAMES[into] + ", " + LAYER_NAMES[from] + " is empty";
+  println("MERGE: " + mergeStatus);
+}
+
 // which layers have no paint on them, for VIEW's list (its boxes are white then). A layer is only
 // looked at when it might have changed - an empty one's been painted on, or paint's come off one - a
 // few times a second, one a frame, as it has to be fetched from the graphics card

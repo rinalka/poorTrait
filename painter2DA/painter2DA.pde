@@ -207,6 +207,10 @@ void handle(String c) {
   else if (c.equals("eraseArea")) eraseArea();
   else if (c.equals("layMasses")) layMasses(v("layOpacity"));
   else if (c.startsWith("clearLayer")) clearLayer(int(c.substring(10)));
+  else if (c.startsWith("mergeLayers ")) {
+    String[] a = split(c, ' ');
+    mergeLayers(int(a[1]), int(a[2]));
+  }
   else if (c.startsWith("moveLayer")) {
     String[] a = split(c, ' ');
     moveLayer(int(a[1]), int(a[2]));
@@ -398,7 +402,7 @@ PImage currentView() {
     if (p != null) return p;
   }
   if (s == VIEW_PAINTING) return canvas != null ? canvas : photo;
-  PImage p = mapPicture(constrain(s, VIEW_PHOTO, VIEW_FIELD));
+  PImage p = mapPicture(constrain(s, VIEW_PHOTO, VIEW_BLOBS));
   if (p == null && s == VIEW_PAL_MASSES) p = massesImg;
   if (p == null && s == VIEW_PAL_MESH) p = meshImg;
   return p != null ? p : photo;

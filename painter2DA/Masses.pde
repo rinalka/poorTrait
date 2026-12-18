@@ -31,6 +31,7 @@ class MassResult {
   String face;
   int w, h;                    // the size they were worked out at
   int[] regionOf;              // every pixel's mass (region) number
+  int[] blobOf;                // ... and its blob's, before neighbouring blobs were joined into regions (the Blobs tab)
   int[] paintOf;               // every pixel's paint
   int[] rgb;                   // every paint's colour, the average of the photo where it's used
   int blobs, regions, ms;
@@ -130,6 +131,7 @@ MassResult makeMasses(PImage src, String face, float[] s) {
   }
   MassResult r = makePalette(mWork, mSmoothed, round(s[4]));
   r.regionOf = mSmoothed;
+  r.blobOf = mLabels;
   mHave = s.clone();
   r.face = face;
   r.blobs = mBlobCount;
