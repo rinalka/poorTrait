@@ -261,11 +261,14 @@ void clearCanvas() {
 }
 
 void resetTools() {
-  resetLines();
+  pencils.clear();
+  flows.clear();
+  outlineRestart = true;
   spongePaint = 0;
   composite();
   markCount = 0;
   restartGrid();
+  resetCreases();
 }
 
 // whether tool number i is switched on
@@ -322,7 +325,10 @@ void paintFrame() {
         for (int k = 0; k < n; k++) paintMark(g);
       }
       else if (TOOLS[i].equals("splat")) paintSplatters(g);
-      else if (isLineSlot(i)) paintLineSlot(g);      // LINES' A .. D (the Lines tab)
+      else if (TOOLS[i].equals("line")) paintLines(g);
+      else if (TOOLS[i].equals("pencil")) paintPencils(g);
+      else if (TOOLS[i].equals("flow")) paintFlows(g);
+      else if (TOOLS[i].equals("outline")) paintOutline(g);
       else paintSponges(g);
       g.blendMode(BLEND);
       g.endDraw();

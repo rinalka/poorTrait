@@ -20,9 +20,8 @@ void restartGrid() {
 // The tools (the panel's column 2), in the order they paint. Each has its own settings - its
 // shape in its box, and its MOVEMENT, COLOUR and APPLY - named with the tool's name in front:
 // "knife_size", "splat_drops" ... `tool` is the one painting now, and t("size") reads its setting.
-// (LINES is four of them, its slots A - D, any of them on at once: the Lines tab)
-String[] TOOLS = { "brush", "knife", "splat", "lineA", "lineB", "lineC", "lineD", "sponge", "scrape", "copy" };
-String[] toolTitles = { "BRUSH", "PALETTE KNIFE", "SPLATTER", "LINE A", "LINE B", "LINE C", "LINE D", "SPONGE", "SCRAPE", "COPY" };
+String[] TOOLS = { "brush", "knife", "splat", "line", "pencil", "flow", "outline", "sponge", "scrape", "copy" };
+String[] toolTitles = { "BRUSH", "PALETTE KNIFE", "SPLATTER", "LINES", "PENCIL", "FLOW", "OUTLINE", "SPONGE", "SCRAPE", "COPY" };
 // the first PAINT_TOOLS of them put paint on. SCRAPE takes it off, and COPY (first on the panel) isn't
 // a mark maker at all: it lays a map on a layer when its button's pressed (the Copy tab)
 final int PAINT_TOOLS = 8, T_SCRAPE = 8, T_COPY = 9;

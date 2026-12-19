@@ -1,22 +1,23 @@
-// LINES' path "creases" (TEST1's black line, brought back): the very darkest parts of the light map - its
-// creases: eyelids, nostrils, the mouth, the hair's curls - as spots a few pixels apart along the middle
-// of each crease. Or ("zone boundaries") the lines between the zone's levels (the ZONE box, the Zone
-// tab): wherever one level meets another, or the zone meets what's outside it. Each line starts where
-// MOVEMENT's START AT says: it goes to the nearest spot not drawn yet, then on from spot to spot, always
-// to the nearest not drawn yet, till it's "length" long - and the pen goes along it (the Lines tab). So
-// bit by bit the creases fill in, and once every spot's been drawn the slot stops. Each slot has its own.
+// LINES' second kind, "creases" (TEST1's black line, brought back): the very darkest parts of the
+// light map - its creases: eyelids, nostrils, the mouth, the hair's curls - as spots a few pixels apart
+// along the middle of each crease. Or ("zone boundaries") the lines between the zone's levels (the ZONE
+// box, the Zone tab): wherever one level meets another, or the zone meets what's outside it. Then, like the other lines, so many a frame (lines per frame), each
+// starting where MOVEMENT's START AT says: it goes to the nearest spot not drawn yet, then on from spot
+// to spot, always to the nearest not drawn yet, till it's "length" long. So bit by bit the creases fill
+// in, and once every spot's been drawn the tool stops. The colour and opacity are COLOUR's and
+// APPLY's, as for the other lines; "follow the form" doesn't come into it - the creases steer.
 //
 // "lift it between parts": at 0 a line goes straight on to the next crease, however far; turned up, it
 // stops at a gap - a long one at first, at 1 any gap over a few pixels - so the parts stay apart.
 
 final float CREASE_STEP = 3;            // the spots' grid (pixels)
+float[] creaseX, creaseY;               // the spots, made at a run's first frame (null: not yet)
+boolean[] creaseUsed;
+int creaseLeft;                         // how many aren't drawn yet
+String creaseKey = "";                  // what they were made from: darkest, the area
 
-// a slot's spots
-class CreaseSpots {
-  float[] x, y;                         // (null: not made yet)
-  boolean[] used;
-  int left;                             // how many aren't drawn yet
-  String key = "";                      // what they were made from: darkest, the zone, the area
+void resetCreases() {
+  creaseX = null;
 }
 
 // whether (x, y) is where the spots may be: in the picture, and in IN AREA's area or out of it
@@ -26,20 +27,27 @@ boolean creaseInside(float x, float y) {
   return a == 0 || !areaReady() || inArea(x, y) == (a == 1);
 }
 
-// the slot's spots, made again if what they're made from has changed
-void creasesReady(CreaseSpots cs) {
+void paintCreases(PGraphics g) {
   boolean zone = t("creaseSrc") == 1;
   String key = (zone ? "zone " + zoneKey() : nf(t("darkest"), 0, 2)) + " " + areaWay() + " " + System.identityHashCode(areaIn) + " " + photo.width;
-  if (cs.x != null && key.equals(cs.key)) return;
-  makeCreases(cs);
-  cs.key = key;
+  if (creaseX == null || !key.equals(creaseKey)) {
+    makeCreases();
+    creaseKey = key;
+  }
+  if (creaseLeft == 0) return;
+  int n = countFor(t("rate"));
+  if (n == 0) return;
+  g.noFill();
+  g.strokeJoin(ROUND);
+  g.strokeCap(ROUND);
+  for (int i = 0; i < n && creaseLeft > 0; i++) creaseLine(g);
 }
 
 // the spots: the light map's darkest share (darkest, %) in the area, only along a crease's middle -
 // or the zone's boundaries
-void makeCreases(CreaseSpots cs) {
+void makeCreases() {
   if (t("creaseSrc") == 1) {
-    keepCreases(cs, zoneCreases(), "zone boundaries");
+    keepCreases(zoneCreases(), "zone boundaries");
     return;
   }
   int[] count = new int[256];
@@ -52,10 +60,10 @@ void makeCreases(CreaseSpots cs) {
       total++;
     }
   }
-  cs.x = new float[0];
-  cs.y = new float[0];
-  cs.used = new boolean[0];
-  cs.left = 0;
+  creaseX = new float[0];
+  creaseY = new float[0];
+  creaseUsed = new boolean[0];
+  creaseLeft = 0;
   if (total == 0) return;
   // how dark is dark enough: the level under which the darkest share lies
   int cut = 0;
@@ -75,7 +83,7 @@ void makeCreases(CreaseSpots cs) {
       if (across || down) spots.add(new float[] { x + random(-0.7, 0.7), y + random(-0.7, 0.7) });
     }
   }
-  keepCreases(cs, spots, "darkest creases");
+  keepCreases(spots, "darkest creases");
 }
 
 // the zone's boundaries: on the spots' grid, half way between two spots on different levels (or one in
@@ -99,7 +107,7 @@ ArrayList<float[]> zoneCreases() {
 }
 
 // the spots kept, for the lines to go along
-void keepCreases(CreaseSpots cs, ArrayList<float[]> spots, String what) {
+void keepCreases(ArrayList<float[]> spots, String what) {
   // fewer of them, farther apart, if there are very many
   while (spots.size() > 6000) {
     ArrayList<float[]> fewer = new ArrayList<float[]>();
@@ -107,51 +115,48 @@ void keepCreases(CreaseSpots cs, ArrayList<float[]> spots, String what) {
     spots = fewer;
   }
   int n = spots.size();
-  cs.x = new float[n];
-  cs.y = new float[n];
-  cs.used = new boolean[n];
-  cs.left = n;
+  creaseX = new float[n];
+  creaseY = new float[n];
+  creaseUsed = new boolean[n];
+  creaseLeft = n;
   for (int i = 0; i < n; i++) {
-    cs.x[i] = spots.get(i)[0];
-    cs.y[i] = spots.get(i)[1];
+    creaseX[i] = spots.get(i)[0];
+    creaseY[i] = spots.get(i)[1];
   }
-  println("LINES " + tool + ": " + what + ", " + n + " spots");
+  println("LINES: " + what + ", " + n + " spots");
 }
 
 // the nearest spot to (x, y) not drawn yet, and how far it is squared (-1: none left)
-int nearestCrease(CreaseSpots cs, float x, float y, float[] far) {
+int nearestCrease(float x, float y, float[] far) {
   int best = -1;
   float bd = Float.MAX_VALUE;
-  for (int j = 0; j < cs.x.length; j++) {
-    if (cs.used[j]) continue;
-    float dd = sq(cs.x[j] - x) + sq(cs.y[j] - y);
+  for (int j = 0; j < creaseX.length; j++) {
+    if (creaseUsed[j]) continue;
+    float dd = sq(creaseX[j] - x) + sq(creaseY[j] - y);
     if (dd < bd) { bd = dd; best = j; }
   }
   far[0] = bd;
   return best;
 }
 
-// one line's way: from START AT's spot to the nearest crease, then on along them - smoothed (each
-// spot pulled a little towards its neighbours when they're close) and laid out a point every
-// LINE_STEP, for the pen to go along. null: no spots left, or nowhere to start
-float[][] creaseChain(CreaseSpots cs) {
-  if (cs.x == null || cs.left == 0) return null;
+// one line: from START AT's spot to the nearest crease, then on along them
+void creaseLine(PGraphics g) {
   float[] s = startPoint();
-  if (s == null) return null;
+  if (s == null) return;
   float[] far = new float[1];
-  int at = nearestCrease(cs, s[0], s[1], far);
-  if (at < 0) return null;
+  int at = nearestCrease(s[0], s[1], far);
+  if (at < 0) return;
   float lift = t("lift");
   float gap = lift <= 0 ? Float.MAX_VALUE : CREASE_STEP * 2 * pow(50, 1 - lift);
   float most = t("length") * random(0.7, 1.3), went = 0;
   FloatList px = new FloatList(), py = new FloatList();
   while (at >= 0) {
-    cs.used[at] = true;
-    cs.left--;
-    px.append(cs.x[at]);
-    py.append(cs.y[at]);
+    creaseUsed[at] = true;
+    creaseLeft--;
+    px.append(creaseX[at]);
+    py.append(creaseY[at]);
     if (went >= most) break;
-    int next = nearestCrease(cs, cs.x[at], cs.y[at], far);
+    int next = nearestCrease(creaseX[at], creaseY[at], far);
     if (next < 0) break;
     float d = sqrt(far[0]);
     if (d > gap) break;
@@ -159,9 +164,17 @@ float[][] creaseChain(CreaseSpots cs) {
     at = next;
   }
   int n = px.size();
-  if (n < 2) return null;
+  float x0 = px.get(0), y0 = py.get(0);
+  g.stroke(systemColour(x0, y0), toolAlpha(x0, y0));
+  g.strokeWeight(t("width"));
+  if (n == 1) {
+    g.point(x0, y0);
+    return;
+  }
+  // a smooth curve, each spot pulled a little towards its neighbours when they're close
   float near = CREASE_STEP * 4;
-  FloatList sx = new FloatList(), sy = new FloatList();
+  g.beginShape();
+  g.curveVertex(x0, y0);
   for (int k = 0; k < n; k++) {
     int a = max(0, k - 1), b = min(n - 1, k + 1);
     float x = px.get(k), y = py.get(k);
@@ -169,10 +182,8 @@ float[][] creaseChain(CreaseSpots cs) {
       x = (px.get(a) + 2 * x + px.get(b)) / 4;
       y = (py.get(a) + 2 * y + py.get(b)) / 4;
     }
-    sx.append(x);
-    sy.append(y);
+    g.curveVertex(x, y);
   }
-  resampleInto(sx, sy, LINE_STEP);
-  if (sx.size() < 2) return null;
-  return new float[][] { sx.array(), sy.array() };
+  g.curveVertex(px.get(n - 1), py.get(n - 1));
+  g.endShape();
 }

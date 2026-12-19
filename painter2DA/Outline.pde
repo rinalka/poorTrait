@@ -20,69 +20,120 @@
 // doesn't lift: it sweeps round to the next part in a curve, the way a one-line drawing travels
 // from feature to feature.
 //
-// LINES' path "outline" sends a pen along it (the Lines tab) - with "one unbroken line" (the path's own
-// setting) the parts are joined for it (outlineLine), but the line everything else goes by
-// (MOVEMENT's "along the outline", START AT's "on the outline", the mesh) is the parts as they are.
+// Then the pen goes along the line, "speed" pixels a frame, with the hand's wobble and pressure.
+// "passes" goes round the whole line again, a little off, like going over a drawing; "start
+// again when done" keeps it going for ever. A change to the parts or smoothness plans the line
+// again and starts over. The colour comes from COLOUR, picked once for each pass, or ("colour
+// changes along the line") where each part starts and again as the pen goes along it, as FLOW's
+// does (ColourAlong, in the Flow tab) - or it's COLOUR's "one colour".
 
 float[] outlineX, outlineY;        // every part's line, one after another, a point every 2 pixels
 int[] outlineFirst, outlineLast;   // for each point, the first and last points of its part
 ArrayList<OutlinePart> outlineShapes = new ArrayList<OutlinePart>();   // the parts, smoothed
 String outlineFor = "";            // which picture and settings it was planned for
+float outlineAt = 0;               // how far along the pen is (points)
+int outlinePass = 0;
+float outlineSeed, outlineAlpha, outlineOffX, outlineOffY;
+color outlineColour;
+ColourAlong outlineAlong;          // "colour changes along the line"
+boolean outlineDown = false;
+boolean outlineRestart = true;     // RUN starts the pen again from the beginning
+float opax, opay, opbx, opby;
 final float OUTLINE_STEP = 2;
 
 String[] outlineParts = { "sil", "hair", "clothes", "face", "brows", "eyes", "nose", "mouth" };   // a face's
 
+void resetOutline() {
+  outlineAt = 0;
+  outlinePass = 0;
+  outlineDown = false;
+  outlineNewPass();
+}
+
 // the line planned again if the picture or the parts or smoothness have changed (the outline tool
 // has to be the one t() reads)
 void outlinePlanned() {
-  String key = faceName + " " + nf(t("smooth"), 0, 2) + " " + t("kind") + " " + t("bigObj") + " " + t("smallObj");
+  String key = faceName + " " + nf(t("smooth"), 0, 2) + " " + t("join") + " " + t("kind") + " " + t("bigObj") + " " + t("smallObj");
   for (String p : outlineParts) key += t(p) > 0.5 ? "1" : "0";
   if (!key.equals(outlineFor)) {
     outlineFor = key;
     planOutline();
+    outlineRestart = true;
   }
 }
 
-// the line for LINES' outline path: { x, y, first, last } (each point's part's first and last point,
-// as floats) - the parts as they are, or (join) all one line. null: no line
-float[][] outlineJoinedFor = null;
-String outlineJoinedKey = "";
-
-float[][] outlineLine(boolean join) {
-  String was = tool;
-  tool = "outline";
+void paintOutline(PGraphics g) {
   outlinePlanned();
-  tool = was;
-  if (outlineX == null || outlineX.length < 2) return null;
-  if (!join) {
-    float[] f = new float[outlineX.length], l = new float[outlineX.length];
-    for (int i = 0; i < f.length; i++) { f[i] = outlineFirst[i]; l[i] = outlineLast[i]; }
-    return new float[][] { outlineX, outlineY, f, l };
+  if (outlineRestart) {
+    outlineRestart = false;
+    resetOutline();
   }
-  if (!outlineFor.equals(outlineJoinedKey) || outlineJoinedFor == null) {
-    ArrayList<FloatList[]> strokes = new ArrayList<FloatList[]>();
-    joinParts(new ArrayList<OutlinePart>(outlineShapes), strokes, true);
-    float[][] o = strokeLine(strokes);
-    float[] f = new float[o[0].length], l = new float[o[0].length];
-    for (int i = 0; i < f.length; i++) { f[i] = o[2][i]; l[i] = o[3][i]; }
-    outlineJoinedFor = new float[][] { o[0], o[1], f, l };
-    outlineJoinedKey = outlineFor;
+  if (outlineX == null || outlineX.length < 2) return;
+  if (t("one") > 0.5) outlineColour = panel.colour("outline_ink");
+  if (outlinePass >= (int) t("passes")) {
+    if (t("loop") < 0.5) return;            // finished
+    resetOutline();
   }
-  return outlineJoinedFor;
+  g.noStroke();
+  g.beginShape(TRIANGLES);
+  int steps = max(1, round(t("speed") / OUTLINE_STEP));
+  for (int s = 0; s < steps; s++) {
+    if (!outlineStep(g)) {
+      outlinePass++;
+      outlineAt = 0;
+      outlineDown = false;
+      if (outlinePass >= (int) t("passes")) break;
+      outlineNewPass();
+    }
+  }
+  g.endShape();
 }
 
-// strokes laid out a point every OUTLINE_STEP, one after another: { x, y, first, last }
-float[][] strokeLine(ArrayList<FloatList[]> strokes) {
-  FloatList lx = new FloatList(), ly = new FloatList(), firsts = new FloatList(), lasts = new FloatList();
-  for (FloatList[] st : strokes) {
-    FloatList sx = st[0].copy(), sy = st[1].copy();
-    resampleInto(sx, sy, OUTLINE_STEP);
-    int a = lx.size(), b = a + sx.size() - 1;
-    for (int q = a; q <= b; q++) { firsts.append(a); lasts.append(b); }
-    lx.append(sx.array());
-    ly.append(sy.array());
+// a new pass: a new wobble, a little off the last, and the colour where the line starts
+void outlineNewPass() {
+  outlineSeed = random(1000);
+  float off = outlinePass == 0 ? 0 : 1.5 + 3 * t("wobble");
+  outlineOffX = randomGaussian() * off;
+  outlineOffY = randomGaussian() * off;
+  if (outlineX != null && outlineX.length > 0) {
+    outlineColour = t("one") > 0.5 ? panel.colour("outline_ink") : systemColour(outlineX[0], outlineY[0]);
+    outlineAlpha = toolAlpha(outlineX[0], outlineY[0]);
   }
-  return new float[][] { lx.array(), ly.array(), firsts.array(), lasts.array() };
+}
+
+// one step of the pen; false once it's got to the end of the line
+boolean outlineStep(PGraphics g) {
+  int n = outlineX.length;
+  int i = (int) outlineAt;
+  if (i >= n - 1) return false;
+  outlineAt += 1;
+  float x = outlineX[i], y = outlineY[i];
+  int first = outlineFirst[i], last = outlineLast[i];
+  int j = i < last ? i + 1 : max(first, i - 1);              // the way the line goes here
+  float dx = (outlineX[j] - x) * (j > i ? 1 : -1), dy = (outlineY[j] - y) * (j > i ? 1 : -1);
+  float d = max(0.001, sqrt(dx * dx + dy * dy));
+  float nx = -dy / d, ny = dx / d;
+  if (t("along") > 0.5 && t("one") < 0.5) {
+    if (!outlineDown || outlineAlong == null) outlineAlong = new ColourAlong(outlineColour = systemColour(x, y));
+    else outlineColour = outlineAlong.step(x, y, OUTLINE_STEP);
+  }
+  // the hand: wandering a little off the line, pressing harder and lighter
+  float wob = t("wobble") * 7 * (noise(outlineSeed, i * 0.012) - 0.5) * 2;
+  x += nx * wob + outlineOffX;
+  y += ny * wob + outlineOffY;
+  float press = lerp(1, 0.3 + 1.1 * noise(outlineSeed + 50, i * 0.008), t("pressure"));
+  float ends = min(1, min(i - first, last - i) / 10.0 + 0.2);
+  float half = max(0.3, t("width") / 2 * press * ends);
+  float ax = x + nx * half, ay = y + ny * half, bx = x - nx * half, by = y - ny * half;
+  if (outlineDown) {
+    g.fill(outlineColour, outlineAlpha);
+    g.vertex(opax, opay); g.vertex(opbx, opby); g.vertex(ax, ay);
+    g.vertex(opbx, opby); g.vertex(bx, by); g.vertex(ax, ay);
+    markCount++;
+  }
+  outlineDown = i < last;                  // at the end of a part the pen lifts
+  opax = ax; opay = ay; opbx = bx; opby = by;
+  return true;
 }
 
 
@@ -198,13 +249,20 @@ void planOutline() {
   int count = smooth.size();
   outlineShapes = new ArrayList<OutlinePart>(smooth);
   ArrayList<FloatList[]> strokes = new ArrayList<FloatList[]>();
-  joinParts(new ArrayList<OutlinePart>(smooth), strokes, false);
-  float[][] o = strokeLine(strokes);
-  outlineX = o[0];
-  outlineY = o[1];
-  outlineFirst = new int[o[2].length];
-  outlineLast = new int[o[3].length];
-  for (int i = 0; i < outlineFirst.length; i++) { outlineFirst[i] = (int) o[2][i]; outlineLast[i] = (int) o[3][i]; }
+  joinParts(smooth, strokes, t("join") > 0.5);
+  FloatList lx = new FloatList(), ly = new FloatList();
+  IntList firsts = new IntList(), lasts = new IntList();
+  for (FloatList[] st : strokes) {
+    resampleInto(st[0], st[1], OUTLINE_STEP);
+    int a = lx.size(), b = a + st[0].size() - 1;
+    for (int q = a; q <= b; q++) { firsts.append(a); lasts.append(b); }
+    lx.append(st[0].array());
+    ly.append(st[1].array());
+  }
+  outlineX = lx.array();
+  outlineY = ly.array();
+  outlineFirst = firsts.array();
+  outlineLast = lasts.array();
   println("outline: " + count + " parts, " + round(outlineX.length * OUTLINE_STEP) + " pixels of line");
 }
 
