@@ -68,7 +68,7 @@ float splatSmearY = Float.NaN;     // a drip's paint all comes from this height:
 
 void splatter(PGraphics g) {
   int a = (int) t("inArea");
-  splatSites = a == AREA_TRI_CENTERS || a == AREA_VERTICES;
+  splatSites = areaSite(a);
   if (splatSites && !sitesReady()) return;        // (no mesh yet)
   splatUsed.clear();
   float[] s = startPoint();

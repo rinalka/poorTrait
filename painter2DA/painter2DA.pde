@@ -113,6 +113,7 @@ void draw() {
   updatePatches();           // the blobs, triangles ... to pick from (the Picks tab)
   updatePaletteMatch();
   updatePaletteUse();
+  updateZoneUse();           // (IN AREA's strip on the zone in colours - the Zone tab)
   // nothing paints while a map is showing (VIEW's MAPS) - you couldn't see what it's doing
   if (isRunning && !isPaused && mapShowing()) isPaused = true;
   if (runWaiting && !massesPending()) {
@@ -260,14 +261,11 @@ void clearCanvas() {
 }
 
 void resetTools() {
-  pencils.clear();
-  flows.clear();
-  outlineRestart = true;
+  resetLines();
   spongePaint = 0;
   composite();
   markCount = 0;
   restartGrid();
-  resetCreases();
 }
 
 // whether tool number i is switched on
@@ -324,10 +322,7 @@ void paintFrame() {
         for (int k = 0; k < n; k++) paintMark(g);
       }
       else if (TOOLS[i].equals("splat")) paintSplatters(g);
-      else if (TOOLS[i].equals("line")) paintLines(g);
-      else if (TOOLS[i].equals("pencil")) paintPencils(g);
-      else if (TOOLS[i].equals("flow")) paintFlows(g);
-      else if (TOOLS[i].equals("outline")) paintOutline(g);
+      else if (isLineSlot(i)) paintLineSlot(g);      // LINES' A .. D (the Lines tab)
       else paintSponges(g);
       g.blendMode(BLEND);
       g.endDraw();
@@ -402,7 +397,7 @@ PImage currentView() {
     if (p != null) return p;
   }
   if (s == VIEW_PAINTING) return canvas != null ? canvas : photo;
-  PImage p = mapPicture(constrain(s, VIEW_PHOTO, VIEW_BLOBS));
+  PImage p = mapPicture(constrain(s, VIEW_PHOTO, VIEW_LAST));
   if (p == null && s == VIEW_PAL_MASSES) p = massesImg;
   if (p == null && s == VIEW_PAL_MESH) p = meshImg;
   return p != null ? p : photo;
@@ -529,7 +524,9 @@ void mousePressed() {
     patchPressed(kind, px, py);
     return;
   }
-  int pick = v(panel.editing + "_inArea") == AREA_MESH_COLOUR ? meshPaletteColourAt(px, py) : paletteColourAt(px, py);
+  int a = (int) v(panel.editing + "_inArea");
+  int pick = a == AREA_ZONE_PHOTO ? zoneTintPaletteAt(ZONE_PHOTO, px, py) : a == AREA_ZONE_PALETTE ? zoneTintPaletteAt(ZONE_PALETTE, px, py)
+    : a == AREA_MESH_COLOUR ? meshPaletteColourAt(px, py) : paletteColourAt(px, py);
   if (pick < 0 || pick >= PALETTE_SIZE) return;
   boolean[] picks = panel.areaPick;
   picks[pick] = !picks[pick];

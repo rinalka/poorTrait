@@ -17,9 +17,10 @@
 // VIEW's MAPS, in the order of its list (0 is the painting itself)
 // ("field" is last on the list, so older saves' choices stay the same - but shown after "light")
 final int VIEW_PAINTING = 0, VIEW_PHOTO = 1, VIEW_MASSES = 6, VIEW_PAL_MASSES = 7, VIEW_MESH = 8, VIEW_PAL_MESH = 9, VIEW_MESH_LINES = 10, VIEW_FIELD = 11, VIEW_BLOBS = 12;
+final int VIEW_ZONE_PHOTO = 13, VIEW_ZONE_PALETTE = 14, VIEW_LAST = 14;   // (the Zone tab)
 // ("blobs", after "field", is shown after "masses (palette)" - the Blobs tab)
 String[] showNames = { "painting", "photo", "importance", "curvature", "depth", "light",
-  "masses (photo)", "masses (palette)", "mesh (photo)", "mesh (palette)", "mesh (lines)", "field", "blobs" };
+  "masses (photo)", "masses (palette)", "mesh (photo)", "mesh (palette)", "mesh (lines)", "field", "blobs", "zone (photo)", "zone (palette)" };
 volatile String copyStatus = "";       // what COPY did last, shown by its button
 boolean painted = false;               // there's been painting since the layers were last cleared
 
@@ -34,6 +35,8 @@ PImage mapPicture(int m) {
   if (m == VIEW_MESH_LINES) return meshLines();
   if (m == VIEW_FIELD) return fieldPicture();
   if (m == VIEW_BLOBS) return blobsPicture();
+  if (m == VIEW_ZONE_PHOTO) return zoneTintReady(ZONE_PHOTO) ? zoneTintView[ZONE_PHOTO] : null;
+  if (m == VIEW_ZONE_PALETTE) return zoneTintReady(ZONE_PALETTE) ? zoneTintView[ZONE_PALETTE] : null;
   return maps[m - 1];                  // importance, curvature, depth, light
 }
 
@@ -46,7 +49,7 @@ boolean greyMap(int m) {
 void copyNow() {
   String was = tool;
   useTool(T_COPY);
-  int m = constrain((int) v("copyWhat") + VIEW_PHOTO, VIEW_PHOTO, VIEW_BLOBS);
+  int m = constrain((int) v("copyWhat") + VIEW_PHOTO, VIEW_PHOTO, VIEW_LAST);
   int L = (int) t("layer");
   layersReady();
   if (L < 0) copyStatus = "pick a layer";
@@ -67,6 +70,7 @@ void copyNow() {
 boolean layMap(int m, int L, PImage mask, boolean tinted, int ink) {
   PImage p = mapPicture(m);
   if (p == null) return false;
+  if (m == VIEW_ZONE_PHOTO || m == VIEW_ZONE_PALETTE) p = zoneTintCopy[m == VIEW_ZONE_PHOTO ? ZONE_PHOTO : ZONE_PALETTE];  // (outside the zone: nothing, not white)
   if (tinted) p = tintedMap(p, ink);
   if (mask != null) p = maskedMap(p, mask);
   if (m != VIEW_MESH_LINES) {

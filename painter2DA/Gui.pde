@@ -9,12 +9,10 @@
 //                                 out and locked
 //   the tools                     COPY, which lays a map on a layer (the Copy tab), and SCRAPE, which
 //                                 takes paint off one, then what does the drawing: brush, palette
-//                                 knife, sponge, splatter (purples), lines, pencil, flow, outline
-//                                 (blues) - one at a time, with its shape settings. At the bottom,
-//                                 above RUN and coloured like VIEW: LIGHT, each layer's light (its
-//                                 shadow and lit edges) and the thick paint's; and RECOLOUR, changing
-//                                 the painting's colours a few at a time (a layer's, or the palette's
-//                                 on the masses or the mesh)
+//                                 knife, sponge, splatter (purples) - one at a time, with its shape
+//                                 settings - and LINES (blue), four slots, A - D, any of them on at
+//                                 once, each with its pen (the Lines tab). At the bottom, above RUN,
+//                                 AUTOMATION
 //   APPLY, MOVEMENT, COLOUR       two steps to be done first - ON LAYER, which layer the chosen tool
 //                                 paints on and how solid it is, and IN AREA, where on it - then
 //                                 how it moves, and where its colour comes from
@@ -78,7 +76,7 @@ public class Panel extends PApplet {
   final int VIEW_TOP = 28;                        // how far down that row its lists start
   // the tools' boxes, in the order of TOOLS: the brushes, sponge and splatter purples, the lines blues, and
   // SCRAPE and COPY alike
-  int[] TOOL_COLOURS = { 0xFFD8C8EE, 0xFFCCB9E7, 0xFFB29AD6, 0xFFC3D8F0, 0xFFB3CDEA, 0xFFA5C2E2, 0xFF91B3D8, 0xFFC1ABE0, 0xFFCFABA2, 0xFFCFABA2 };
+  int[] TOOL_COLOURS = { 0xFFD8C8EE, 0xFFCCB9E7, 0xFFB29AD6, 0xFFB3CDEA, 0xFFB3CDEA, 0xFFB3CDEA, 0xFFB3CDEA, 0xFFC1ABE0, 0xFFCFABA2, 0xFFCFABA2 };
   int viewBase = 0xFFDCE6F2, mapsBlue = 0xFF9FC1E8, layersBlue = 0xFFC3DAF3;   // VIEW, and its two columns
   int[] layerSection = new int[LAYERS];         // each layer's box
   // their colours: reds, LAYER 1 the lightest to LAYER B the darkest
@@ -102,7 +100,11 @@ public class Panel extends PApplet {
   // ... but for these, which work (and show) all the same
   String[] alwaysButtons = { "saveNow", "loadSettings" };
   java.util.HashSet<String> setupGroup = new java.util.HashSet<String>();
-  int viewSection, autoSection, recolourSection, lightSection, mergeSection;      // (all coloured like VIEW)
+  int setupBarSection;                // SETUP DONE: the bar the setup boxes fold away under
+  Textlabel setupBarText;
+  volatile boolean setupFolded = true; // (only once they're all done)
+  boolean wasComplete = false;
+  int viewSection, autoSection, recolourSection, lightSection, mergeSection, zoneSection;      // (all coloured like VIEW)
   Textlabel mergeText;                // MERGE: what it did last
   float shownFor = -1;                // the view an open box switched to
   int boxRed = 0xFFD9B8B4, boxGreen = 0xFFBBD3B6;   // a setup box's block: not done, done
@@ -183,6 +185,8 @@ public class Panel extends PApplet {
   // the palette's colours are one of them. Each tool can draw only in it, or only outside it
   volatile boolean[] areaPick = new boolean[PALETTE_SIZE];
   Row areaStrip;
+  volatile float[] zoneUse = new float[0];          // ... and on the zone in colours (the Zone tab)
+  volatile int[] zoneStripColours = new int[0];
   volatile float[] paletteUse = new float[0];   // each palette colour's share of the masses (from the painter)
   volatile float[] meshPaletteUse = new float[0];   // ... and of the mesh in palette colours
   final int STRIP_COLS = 12, STRIP_H = 22;
@@ -198,7 +202,7 @@ public class Panel extends PApplet {
   int[] toolSection = new int[TOOLS.length];   // each tool box's colour block
   String curTool;            // the tool whose box is being built
   boolean inTools = false;   // ... and the rows being made are its settings
-  boolean toolFolded = false;         // there's no room for the chosen tool's settings: RECOLOUR is open
+  boolean toolFolded = false;         // there's no room for the chosen tool's settings: AUTOMATION is open
   Textlabel moveHeader, colourHeader, applyHeader;
   int applySection, moveSection;      // APPLY's and MOVEMENT's colour blocks
   boolean[] moveFolded = new boolean[TOOLS.length];   // each tool's MOVEMENT: folded, by clicking its title
@@ -208,7 +212,8 @@ public class Panel extends PApplet {
   boolean applyPressed = false;       // its title has been pressed (it opens or closes on letting go)
   volatile boolean layerClicked = false;   // a layer or an area's been clicked: APPLY may close on letting go
   Row autoWave;              // the row AUTOMATION's wave is drawn in
-  int viewColumn;            // the column along the bottom of column 1: AUTOMATION, then VIEW
+  int viewColumn;
+  int autoColumn;            // AUTOMATION, along the bottom of column 2 above RUN            // the column along the bottom of column 1: AUTOMATION, then VIEW
 
   // one row of controls, and when it's shown (see shown())
   class Row {
@@ -253,6 +258,15 @@ public class Panel extends PApplet {
     // panel is greyed out. While a run is going they're all locked (and can't be opened). See
     // openBox() and closeBox()
     column();
+    // Once every box is done they fold away under one green bar at the top, SETUP DONE: a click on it
+    // shows them again, another folds them (setupFolded). Done, they're seldom changed - the room is
+    // VIEW's, and ZONE's, LIGHT's, RECOLOUR's and MERGE's under it
+    sections++;
+    setupBarSection = sections - 1;
+    row(31);
+    setupBarText = cp5.addTextlabel("setupBar").setText("SETUP DONE").setColorValue(color(255));
+    put(setupBarText, 20, 10);
+    onlyWhen("setupDone");
     live = false;
     inSetup = true;
     setupStart(S_SRC);
@@ -426,13 +440,264 @@ public class Panel extends PApplet {
     // columns, each its own blue (drawn in draw()) - MAPS (the painting, or a map in place of it)
     // and LAYERS (which parts of the painting show, and the outline and the direction field)
     viewColumn = bottomColumn(0, -1);
-    inView = true;                       // (AUTOMATION isn't greyed out either)
-    // AUTOMATION (the Automation tab), above VIEW in column 1 (if the setup boxes don't leave room for
+    inView = true;
+
+    header("VIEW");
+    viewSection = sections - 1;
+    inView = true;
+    row(VIEW_TOP + 376);
+    layerRow = cur;
+    label("MAPS", 2);
+    label("LAYERS", 160);
+    for (int k = 0; k < 2; k++) cur.dy.set(k, 6);
+    // three groups: PAINTING, with a box like the tools' (green while it's showing, red while a map
+    // is); what the map maker made, and the field (SETUP 6); and the masses and the mesh
+    RadioButton r = cp5.addRadioButton("showWhat").setSize(16, 16).setItemsPerRow(1).setSpacingRow(6);
+    for (int i = 0; i < showNames.length; i++) {
+      r.addItem("showWhat " + i, i);
+      r.getItem(i).setCaptionLabel(i == VIEW_PAINTING ? "PAINTING" : showNames[i]);
+    }
+    // (once they're all there: each one added lays them all out again)
+    for (int i = 0; i < showNames.length; i++) {
+      // ("field", near the end of the list, goes after "light"; "blobs" and the zone's two, last,
+      // after "masses (palette)")
+      int at = i >= VIEW_BLOBS ? VIEW_PAL_MASSES + 1 + i - VIEW_BLOBS : i > VIEW_PAL_MASSES ? i + 3 : i;
+      float y = i == VIEW_PAINTING ? 0 : i == VIEW_FIELD ? 14 + 22 * VIEW_MASSES : i < VIEW_MASSES ? 14 + 22 * i : 28 + 22 * (at + 1);
+      r.getItem(i).setPosition(i == VIEW_PAINTING ? 0 : 2, y);
+    }
+    Toggle pt = r.getItem(VIEW_PAINTING);
+    pt.setSize(20, 20).setColorBackground(toolOff).setColorForeground(toolOffHover).setColorActive(toolOn);
+    pt.getCaptionLabel().setPaddingX(8);
+    r.activate(VIEW_PAINTING);
+    r.setNoneSelectedAllowed(false);
+    register("showWhat", r);
+    put(r, 2, VIEW_TOP);
+    // (an empty layer's box is white, and the one the tool that's on paints on has a green frame)
+    // the stack, top first, as in Photoshop: the seven layers, which can be hidden and moved up
+    // and down (layerOrder, the Layers tab). A layer's tick box moves to its place in draw(); the
+    // up / down buttons stay put
+    for (int i = 0; i < LAYERS; i++) {
+      toggle("layerOn" + i, "layer " + LAYER_NAMES[i], true, 160);
+      layerItem[i] = cur.items.size() - 1;
+    }
+    for (int k = 0; k < LAYERS; k++) {
+      int pos = LAYERS - 1 - k;                  // the place in the stack shown on line k
+      if (k > 0) moveButton("layerUp" + pos, "^", 258, VIEW_TOP + 22 * k);
+      if (k < LAYERS - 1) moveButton("layerDown" + pos, "v", 286, VIEW_TOP + 22 * k);
+    }
+    // under the stack: SETUP 3's outline in red over whatever's showing (the painting or a map),
+    // and the direction field (the Field tab) over it, and how smooth that is
+    float under = VIEW_TOP + 22 * LAYERS + 30;
+    toggle("viewOutline", "outline  (SETUP 3)", false, 160);
+    cur.dy.set(cur.dy.size() - 1, under);
+    toggle("fieldOverlay", "direction field", false, 160);
+    cur.dy.set(cur.dy.size() - 1, under + 26);
+    Slider sm = sliderAt("smoothing", "smoothing", 0, 24, 4, 160, under + 50, 84);
+    sm.setNumberOfTickMarks(13).snapToTickMarks(true).showTickMarks(false);
+    sm.setTriggerEvent(Slider.RELEASE);          // rebuilding the field takes a moment - only on letting go
+    row(4);
+    inView = false;
+
+    // ZONE, LIGHT, RECOLOUR and MERGE: in column 1 under VIEW (and, like it, hidden while a SETUP box is open).
+    // RECOLOUR (the Recolour tab): one layer at a time - READ COLOURS divides its paint into 40 colours;
+    // click swatches to choose them, and the sliders change those. Each title line has a box like the
+    // tools' (red shut, green open)
+    // ZONE, above LIGHT (the Zone tab): two maps in levels, the second on top - which levels of each show,
+    // and how see-through each is. One zone for every tool: IN AREA's Zone, START AT's "in zone", carry's
+    // expChunk / expTwo, and "zone" in the map lists (the pencil's, FLOW's, the "by" rows). While it's open
+    // the output window shows the zone instead of the painting. Its title line has a box like LIGHT's
+    sections++;
+    zoneSection = sections - 1;
+    row(31);
+    Toggle zo = cp5.addToggle("zoneOpen").setSize(20, 20).setValue(false);
+    zo.setColorBackground(toolOff).setColorForeground(toolOffHover).setColorActive(toolOn);
+    zo.setCaptionLabel("ZONE");
+    zo.getCaptionLabel().align(ControlP5.RIGHT_OUTSIDE, ControlP5.CENTER).setPaddingX(8);
+    register("zoneOpen", zo);
+    put(zo, 0, 6);
+    row(20);
+    label("two maps in 24 greys, the second on top", 0);
+    onlyWhen("zone");
+    for (int k = 0; k < 2; k++) {
+      String z = k == 0 ? "zoneA" : "zoneB";
+      row(24);
+      label(k == 0 ? "map 1" : "map 2", 0);
+      list(k == 0 ? "zoneMapA" : "zoneMapB", zoneMapNames, k == 0 ? 2 : 3, 60, 130);
+      onlyWhen("zone");
+      range(z + "Levels", "levels shown", 0, ZONE_LEVELS - 1, 0, ZONE_LEVELS - 1);
+      onlyWhen("zone");
+      slider(z + "Clear", "transparency", 0, 1, k == 0 ? 0 : 0.4);
+      onlyWhen("zone");
+    }
+    // expand: the levels left in the zone spread over 1 .. 24, gaps and all (COLOUR's carry "expand" uses them)
+    row(24);
+    toggle("zoneExpand", "expand  (the levels left, spread over 1 .. 24)", false, 0);
+    onlyWhen("zone");
+    // shades: the greys, or the masses' colours (from the photo, or SETUP 5's palette) by brightness,
+    // each level a colour of its own (the Zone tab). What the output window shows; both are maps too
+    row(20);
+    label("shades", 0);
+    onlyWhen("zone");
+    radio("zoneShade", new String[] { "greys", "masses (photo)", "masses (palette)" }, 3, 0);
+    onlyWhen("zone");
+    row(22);
+    zoneText = cp5.addTextlabel("zoneText").setText("").setColorValue(dark);
+    put(zoneText, -4, 2);
+    onlyWhen("zone");
+    row(6);
+    onlyWhen("zone");
+
+    // LIGHT, above RECOLOUR (in the same column along the bottom of column 2). Each layer has a light of
+    // its own: where it's from and how high, which casts that layer's shadow and lights its edges (the
+    // Layers tab's composite), and the shadow's colour - the layer buttons choose whose show. The thick
+    // paint has one light for all of it, as its heights are combined first (the Impasto tab - how thick
+    // each tool's paint is is in its APPLY). Its title line has a box like RECOLOUR's (red shut, green open)
+    sections++;
+    lightSection = sections - 1;
+    row(31);
+    Toggle lightBox = cp5.addToggle("lightOpen").setSize(20, 20).setValue(false);
+    lightBox.setColorBackground(toolOff).setColorForeground(toolOffHover).setColorActive(toolOn);
+    lightBox.setCaptionLabel("LIGHT");
+    lightBox.getCaptionLabel().align(ControlP5.RIGHT_OUTSIDE, ControlP5.CENTER).setPaddingX(8);
+    register("lightOpen", lightBox);
+    put(lightBox, 0, 6);
+    row(26);
+    label("layer", 0);
+    radioAt("lightLayer", LAYER_NAMES, 0, 60, 36);
+    onlyWhen("light");
+    for (int i = 0; i < LAYERS; i++) {
+      slider("lightFrom" + i, "from  (90 = above)", 0, 360, 135).setDecimalPrecision(0);
+      onlyWhen("light&lightLayer " + i);
+      slider("lightHeight" + i, "height", 10, 80, 35).setDecimalPrecision(0);
+      onlyWhen("light&lightLayer " + i);
+      colourPicker("shadowColour" + i, "its shadow's colour", color(0));
+      onlyWhen("light&lightLayer " + i);
+    }
+    row(20);
+    label("THICK PAINT  (all the layers)", 0);
+    onlyWhen("light");
+    slider("lightFrom", "from  (90 = above)", 0, 360, 135).setDecimalPrecision(0);
+    onlyWhen("light");
+    slider("lightHeight", "height", 10, 80, 35).setDecimalPrecision(0);
+    onlyWhen("light");
+    slider("lightShine", "shine", 0, 1, 0.3);
+    onlyWhen("light");
+    slider("lightMatte", "matte  (soft edges, light shadows)", 0, 1, 0);
+    onlyWhen("light");
+    row(6);
+    onlyWhen("light");
+
+    sections++;
+    recolourSection = sections - 1;
+    row(31);
+    Toggle ro = cp5.addToggle("recolourOpen").setSize(20, 20).setValue(false);
+    ro.setColorBackground(toolOff).setColorForeground(toolOffHover).setColorActive(toolOn);
+    ro.setCaptionLabel("RECOLOUR");
+    ro.getCaptionLabel().align(ControlP5.RIGHT_OUTSIDE, ControlP5.CENTER).setPaddingX(8);
+    register("recolourOpen", ro);
+    put(ro, 0, 6);
+    toggle("recolourOn", "on", true, 240);
+    cur.dy.set(cur.dy.size() - 1, 8);
+    cur.itemWhen.set(cur.itemWhen.size() - 1, "recolour&recolourLayers");
+    // (on the masses or the mesh: the output window shows the palette without its changes)
+    toggle("recolourAsMade", "as generated", false, 180);
+    cur.dy.set(cur.dy.size() - 1, 8);
+    cur.itemWhen.set(cur.itemWhen.size() - 1, "recolourPal");
+    row(6);
+    onlyWhen("recolour");
+    row(48);
+    label("layer", 0);
+    radioAt("recolourLayer", concat(LAYER_NAMES, new String[] { "masses", "mesh" }), 0, 60, 36);
+    RadioButton rl = (RadioButton) all.get("recolourLayer");
+    rl.getItem(LAYERS).setPosition(0, 24);          // the palette's two on a line of their own
+    rl.getItem(LAYERS + 1).setPosition(88, 24);
+    Textlabel rp = cp5.addTextlabel("recolourPalLabel").setText("palette").setColorValue(dark);
+    put(rp, -4, 26);
+    onlyWhen("recolour");
+    row(32);
+    button("recolourNew", "READ COLOURS", 0, 100);
+    cur.itemWhen.set(cur.itemWhen.size() - 1, "recolourLayers");
+    button("recolourRandom", "RANDOM NUDGE", 106, 110);
+    recolourText = cp5.addTextlabel("recolourText").setText("").setColorValue(dark);
+    put(recolourText, 222, 6);
+    onlyWhen("recolour");
+    row(SWATCH_H * ((RECOLOURS + SWATCH_COLS - 1) / SWATCH_COLS) + 6);
+    recolourGrid = cur;
+    onlyWhen("recolour&recolourLayers");
+    row(SWATCH_H * ((PALETTE_SIZE + SWATCH_PAL_COLS - 1) / SWATCH_PAL_COLS) + 6);
+    recolourPalGrid = cur;
+    onlyWhen("recolour&recolourPal");
+    slider("recolourHue", "hue  (degrees)", -180, 180, 0).setDecimalPrecision(0);
+    onlyWhen("recolour");
+    slider("recolourSat", "saturation", 0, 2, 1);
+    onlyWhen("recolour");
+    slider("recolourBri", "brightness", 0, 2, 1);
+    onlyWhen("recolour");
+    slider("recolourReach", "reach  (how far it spreads)", 0.02, 0.3, 0.08);
+    onlyWhen("recolour&recolourLayers");
+    row(32);
+    button("recolourAll", "ALL", 0, 50);
+    button("recolourNone", "NONE", 56, 60);
+    button("recolourResetPicked", "RESET CHOSEN", 122, 112);
+    button("recolourResetAll", "RESET ALL", 240, 80);
+    onlyWhen("recolour");
+    row(4);
+
+    // MERGE, under RECOLOUR (the Layers tab's mergeLayers): the first layer's paint put into the second,
+    // over or under it as they're stacked, and the first left empty. Its title line has a box like LIGHT's
+    sections++;
+    mergeSection = sections - 1;
+    row(31);
+    Toggle mo = cp5.addToggle("mergeOpen").setSize(20, 20).setValue(false);
+    mo.setColorBackground(toolOff).setColorForeground(toolOffHover).setColorActive(toolOn);
+    mo.setCaptionLabel("MERGE");
+    mo.getCaptionLabel().align(ControlP5.RIGHT_OUTSIDE, ControlP5.CENTER).setPaddingX(8);
+    register("mergeOpen", mo);
+    put(mo, 0, 6);
+    row(26);
+    label("first", 0);
+    radioAt("mergeFrom", LAYER_NAMES, -1, 60, 36);
+    onlyWhen("merge");
+    row(26);
+    label("into", 0);
+    radioAt("mergeInto", LAYER_NAMES, -1, 60, 36);
+    onlyWhen("merge");
+    row(32);
+    button("mergeNow", "MERGE", 0, 80);
+    mergeText = cp5.addTextlabel("mergeText").setText("").setColorValue(dark);
+    put(mergeText, 88, 6);
+    onlyWhen("merge");
+    row(4);
+    onlyWhen("merge");
+    for (Row vr : columns.get(columns.size() - 1)) vr.when = vr.when.equals("") ? "noSetupOpen" : vr.when + "&noSetupOpen";
+
+    // RUN: at the very bottom of column 2, so no box above can grow over it. Two rows: RUN (STOP while
+    // it runs) and PAUSE (CARRY ON while paused); then STEP, which paints one step at a time while
+    // paused, SAVE and LOAD SETTINGS. (The painting speed is at the top of AUTOMATION.)
+    bottomColumn(1, -1);
+    sections++;
+    runSection = sections - 1;
+    row(34);
+    Textlabel runTitle = cp5.addTextlabel("header RUN").setText("RUN").setColorValue(color(20));
+    put(runTitle, -4, 14);
+    runButton = button("runStop", "RUN", 40, 76);
+    pauseButton = button("pauseRun", "PAUSE", 122, 90);
+    for (int k = 1; k < cur.items.size(); k++) cur.dy.set(k, 6);
+    row(34);
+    stepButton = button("stepRun", "STEP", 40, 60);
+    button("saveNow", "SAVE", 106, 66);
+    button("loadSettings", "LOAD SETTINGS", 178, 124);
+    for (int k = 0; k < cur.items.size(); k++) cur.dy.set(k, 2);
+
+    // AUTOMATION (the Automation tab), in column 2 just above RUN (if the tool's settings don't leave room for
     // its sliders, they're folded away: see layout()). At the top the painting speed (how fast it
     // paints - the window and the panel keep going at full speed). Then the chosen tool's size (or
     // length) moved up and down by a sine wave while it paints, between its shortest and longest -
     // each tool has its own; only the chosen one's shows, with an on / off box like the tools' (red
     // off, green on). Last NUDGE, which moves every slider that can change while running a random bit
+    autoColumn = bottomColumn(1, -1);
+    colBottom.set(colBottom.size() - 1, 2);
+    inView = true;                       // (not greyed out)
     header("AUTOMATION");
     autoSection = sections - 1;
     paceSlider = slider("pace", "painting speed", 0, 1, 1);
@@ -469,80 +734,7 @@ public class Panel extends PApplet {
     button("nudge", "NUDGE", 0, 66);
     sliderAt("nudgeAmount", "how far", 0, 1, 0.2, 76, 5, 100);
     row(6);
-
-    header("VIEW");
-    viewSection = sections - 1;
-    inView = true;
-    row(VIEW_TOP + 332);
-    layerRow = cur;
-    label("MAPS", 2);
-    label("LAYERS", 160);
-    for (int k = 0; k < 2; k++) cur.dy.set(k, 6);
-    // three groups: PAINTING, with a box like the tools' (green while it's showing, red while a map
-    // is); what the map maker made, and the field (SETUP 6); and the masses and the mesh
-    RadioButton r = cp5.addRadioButton("showWhat").setSize(16, 16).setItemsPerRow(1).setSpacingRow(6);
-    for (int i = 0; i < showNames.length; i++) {
-      r.addItem("showWhat " + i, i);
-      r.getItem(i).setCaptionLabel(i == VIEW_PAINTING ? "PAINTING" : showNames[i]);
-    }
-    // (once they're all there: each one added lays them all out again)
-    for (int i = 0; i < showNames.length; i++) {
-      // ("field", near the end of the list, goes after "light"; "blobs", last, after "masses (palette)")
-      int at = i == VIEW_BLOBS ? VIEW_PAL_MASSES + 1 : i > VIEW_PAL_MASSES ? i + 1 : i;
-      float y = i == VIEW_PAINTING ? 0 : i == VIEW_FIELD ? 14 + 22 * VIEW_MASSES : i < VIEW_MASSES ? 14 + 22 * i : 28 + 22 * (at + 1);
-      r.getItem(i).setPosition(i == VIEW_PAINTING ? 0 : 2, y);
-    }
-    Toggle pt = r.getItem(VIEW_PAINTING);
-    pt.setSize(20, 20).setColorBackground(toolOff).setColorForeground(toolOffHover).setColorActive(toolOn);
-    pt.getCaptionLabel().setPaddingX(8);
-    r.activate(VIEW_PAINTING);
-    r.setNoneSelectedAllowed(false);
-    register("showWhat", r);
-    put(r, 2, VIEW_TOP);
-    // (an empty layer's box is white, and the one the tool that's on paints on has a green frame)
-    // the stack, top first, as in Photoshop: the seven layers, which can be hidden and moved up
-    // and down (layerOrder, the Layers tab). A layer's tick box moves to its place in draw(); the
-    // up / down buttons stay put
-    for (int i = 0; i < LAYERS; i++) {
-      toggle("layerOn" + i, "layer " + LAYER_NAMES[i], true, 160);
-      layerItem[i] = cur.items.size() - 1;
-    }
-    for (int k = 0; k < LAYERS; k++) {
-      int pos = LAYERS - 1 - k;                  // the place in the stack shown on line k
-      if (k > 0) moveButton("layerUp" + pos, "^", 258, VIEW_TOP + 22 * k);
-      if (k < LAYERS - 1) moveButton("layerDown" + pos, "v", 286, VIEW_TOP + 22 * k);
-    }
-    // under the stack: SETUP 3's outline in red over whatever's showing (the painting or a map),
-    // and the direction field (the Field tab) over it, and how smooth that is
-    float under = VIEW_TOP + 22 * LAYERS + 30;
-    toggle("viewOutline", "outline  (SETUP 3)", false, 160);
-    cur.dy.set(cur.dy.size() - 1, under);
-    toggle("fieldOverlay", "direction field", false, 160);
-    cur.dy.set(cur.dy.size() - 1, under + 26);
-    Slider sm = sliderAt("smoothing", "smoothing", 0, 24, 4, 160, under + 50, 84);
-    sm.setNumberOfTickMarks(13).snapToTickMarks(true).showTickMarks(false);
-    sm.setTriggerEvent(Slider.RELEASE);          // rebuilding the field takes a moment - only on letting go
-    row(4);
     inView = false;
-    for (Row vr : columns.get(columns.size() - 1)) vr.when = vr.when.equals("") ? "noSetupOpen" : vr.when + "&noSetupOpen";
-
-    // RUN: at the very bottom of column 2, so no box above can grow over it. Two rows: RUN (STOP while
-    // it runs) and PAUSE (CARRY ON while paused); then STEP, which paints one step at a time while
-    // paused, SAVE and LOAD SETTINGS. (The painting speed is at the top of AUTOMATION.)
-    bottomColumn(1, -1);
-    sections++;
-    runSection = sections - 1;
-    row(34);
-    Textlabel runTitle = cp5.addTextlabel("header RUN").setText("RUN").setColorValue(color(20));
-    put(runTitle, -4, 14);
-    runButton = button("runStop", "RUN", 40, 76);
-    pauseButton = button("pauseRun", "PAUSE", 122, 90);
-    for (int k = 1; k < cur.items.size(); k++) cur.dy.set(k, 6);
-    row(34);
-    stepButton = button("stepRun", "STEP", 40, 60);
-    button("saveNow", "SAVE", 106, 66);
-    button("loadSettings", "LOAD SETTINGS", 178, 124);
-    for (int k = 0; k < cur.items.size(); k++) cur.dy.set(k, 2);
 
     // ---------------------------------------------------- column 2: the tools
     // Each tool's box: switched on or off (only one at a time), and - while it's on - its shape
@@ -559,7 +751,9 @@ public class Panel extends PApplet {
     for (int i = 0; i < showNames.length - 1; i++) {
       boolean field = i + VIEW_PHOTO == VIEW_FIELD;       // ("field" under the map maker's)
       boolean blobs = i + VIEW_PHOTO == VIEW_BLOBS;       // ("blobs" under the mesh's)
-      ((RadioButton) all.get("copyWhat")).getItem(i).setPosition(field ? 0 : blobs ? 150 : i / 5 * 150, field || blobs ? 110 : i % 5 * 22);
+      boolean zone = i + VIEW_PHOTO >= VIEW_ZONE_PHOTO;  // (the zone's two under those)
+      ((RadioButton) all.get("copyWhat")).getItem(i).setPosition(zone ? (i + VIEW_PHOTO - VIEW_ZONE_PHOTO) * 150 : field ? 0 : blobs ? 150 : i / 5 * 150,
+        zone ? 132 : field || blobs ? 110 : i % 5 * 22);
     }
     // (the grey maps: in shades of one colour)
     row(24);
@@ -684,223 +878,11 @@ public class Panel extends PApplet {
     toolSlider("dripLength", "drip length", 10, 400, 120).setDecimalPrecision(0);
     onlyWhen("on splat&splatDrops");
 
-    // lines (the Lines tab): wandering lines, or a line along the light map's darkest creases (the Creases tab)
-    toolBox(3, false);
-    radio("line_kind", new String[] { "wandering", "darkest creases" }, 2, 0);
-    onlyWhen("on line");
-    toolSlider("rate", "lines per frame", 0.05, 20, 1);
-    toolSlider("length", "length", 10, 800, 200).setDecimalPrecision(0);
-    toolSlider("width", "width", 0.3, 8, 1.2);
-    toolSlider("wander", "wander", 0, 1, 0.4);
-    onlyWhen("on line&lineWander");
-    toolSlider("broken", "broken", 0, 1, 0.2);
-    onlyWhen("on line&lineWander");
-    toolSlider("darkest", "darkest  (% of light map)", 0.5, 15, 4);
-    onlyWhen("on line&lineCreases");
-    toolSlider("lift", "lift it between parts", 0, 1, 0);
-    onlyWhen("on line&lineCreases");
+    // LINES (the Lines tab): four slots, A - D, each a tool of its own (lineA .. lineD) - any of them on at
+    // once. Each slot's line: its on / off box, and its name with its path; clicking the name shows its
+    // settings (here its pen, in column 3 its APPLY, MOVEMENT - the path - and COLOUR)
+    linesBox();
 
-    // the pencil (the Pencil tab): how it steers, on which map, and the hand
-    toolBox(4, false);
-    radio("pencil_kind", new String[] { "trace the edges", "flow from the map", "wander" }, 2, 0);
-    onlyWhen("on pencil");
-    row(28);
-    label("map", 0);
-    list("pencil_map", java.util.Arrays.copyOfRange(mapNames, 1, mapNames.length), 3, 34, 130);
-    toggle("pencil_inv", "follow the light parts", false, 176);
-    onlyWhen("on pencil");
-    toolSlider("level", "level  (where the edge is)", 0, 1, 0.45);
-    toolSlider("hold", "how tightly it steers", 0, 1, 0.5);
-    onlyWhen("on pencil&pencilSteers");
-    toolSlider("turn", "turn the flow  (degrees)", 0, 360, 0).setDecimalPrecision(0);
-    onlyWhen("on pencil&pencilFlow");
-    toolSlider("count", "pencils at once", 1, 40, 10).setDecimalPrecision(0);
-    toolSlider("speed", "speed  (pixels a frame)", 2, 80, 24).setDecimalPrecision(0);
-    toolSlider("length", "line length", 50, 3000, 700).setDecimalPrecision(0);
-    toolSlider("passes", "passes over each line", 1, 6, 2).setDecimalPrecision(0);
-    toolSlider("wobble", "wobble", 0, 1, 0.35);
-    toolSlider("width", "width", 0.3, 6, 1.8);
-    toolSlider("pressure", "pressure changes", 0, 1, 0.6);
-    toolSlider("grain", "paper grain", 0, 1, 0.5);
-    toolSlider("hatch", "hatching  (groups a frame)", 0, 5, 0);
-    toolSlider("hatchAngle", "hatching angle", 0, 180, 45).setDecimalPrecision(0);
-    onlyWhen("on pencil&pencilHatch");
-
-    // flow (the Flow tab): postContemp's continuous flow - which picture steers it, and the line
-    toolBox(5, false);
-    row(28);
-    label("steered by", 0);
-    list("flow_src", flowSources, 0, 70, 120);
-    onlyWhen("on flow");
-    radio("flow_channel", flowChannels, 3, 0);
-    onlyWhen("on flow&flowColour");
-    toolSlider("smooth", "smoothing", 0, 30, 2).setDecimalPrecision(0);
-    toolSlider("turn", "turn the flow  (degrees)", 0, 360, 0).setDecimalPrecision(0);
-    toolSlider("steer", "how hard it turns", 0, 1, 0.4);
-    toolSlider("count", "lines at once", 1, 40, 4).setDecimalPrecision(0);
-    toolSlider("speed", "speed  (pixels a frame)", 2, 120, 30).setDecimalPrecision(0);
-    toolSlider("length", "line length", 10, 1000, 300).setDecimalPrecision(0);
-    toolSlider("width", "width", 0.3, 20, 2);
-    toolSlider("pressure", "width changes", 0, 1, 0.3);
-    row(24);
-    toggle("flow_along", "colour changes along the line", true, 0);
-    onlyWhen("on flow");
-    toolSlider("every", "pixels till a new colour", 2, 500, 24).setDecimalPrecision(0);
-    onlyWhen("on flow&along flow");
-    toolSlider("blendOver", "blend  (0: at once)", 0, 1, 1);
-    onlyWhen("on flow&along flow");
-
-    // outline (the Outline tab): the face in one line - which parts it takes in, and the pen
-    // (what it traces, and how smooth, are in SETUP 3)
-    toolBox(6, false);
-    row(20);
-    label("the line itself: SETUP 3  OUTLINE", 0);
-    onlyWhen("on outline");
-    toolSlider("speed", "speed  (pixels a frame)", 2, 200, 20).setDecimalPrecision(0);
-    toolSlider("passes", "passes", 1, 6, 1).setDecimalPrecision(0);
-    toolSlider("wobble", "wobble", 0, 1, 0.3);
-    toolSlider("width", "width", 0.3, 12, 2);
-    toolSlider("pressure", "pressure changes", 0, 1, 0.5);
-    row(24);
-    toggle("outline_loop", "start again when done", false, 0);
-    toggle("outline_join", "one unbroken line", false, 180);
-    onlyWhen("on outline");
-    row(24);
-    toggle("outline_along", "colour changes along the line", false, 0);
-    onlyWhen("on outline");
-    toolSlider("every", "pixels till a new colour", 2, 500, 24).setDecimalPrecision(0);
-    onlyWhen("on outline&along outline");
-    toolSlider("blendOver", "blend  (0: at once)", 0, 1, 1);
-    onlyWhen("on outline&along outline");
-
-    // RECOLOUR (the Recolour tab), along the bottom of column 2, above RUN (if a tool's settings don't leave
-    // room for it, they're folded away meanwhile: see layout()): one layer at a time - READ COLOURS divides its
-    // paint into 40 colours; click swatches to choose them, and the sliders change those. Its title
-    // line has a box like the tools' (red shut, green open)
-    bottomColumn(1, -1);
-    colBottom.set(colBottom.size() - 1, 2);
-    // LIGHT, above RECOLOUR (in the same column along the bottom of column 2). Each layer has a light of
-    // its own: where it's from and how high, which casts that layer's shadow and lights its edges (the
-    // Layers tab's composite), and the shadow's colour - the layer buttons choose whose show. The thick
-    // paint has one light for all of it, as its heights are combined first (the Impasto tab - how thick
-    // each tool's paint is is in its APPLY). Its title line has a box like RECOLOUR's (red shut, green open)
-    sections++;
-    lightSection = sections - 1;
-    row(31);
-    Toggle lo = cp5.addToggle("lightOpen").setSize(20, 20).setValue(false);
-    lo.setColorBackground(toolOff).setColorForeground(toolOffHover).setColorActive(toolOn);
-    lo.setCaptionLabel("LIGHT");
-    lo.getCaptionLabel().align(ControlP5.RIGHT_OUTSIDE, ControlP5.CENTER).setPaddingX(8);
-    register("lightOpen", lo);
-    put(lo, 0, 6);
-    row(26);
-    label("layer", 0);
-    radioAt("lightLayer", LAYER_NAMES, 0, 60, 36);
-    onlyWhen("light");
-    for (int i = 0; i < LAYERS; i++) {
-      slider("lightFrom" + i, "from  (90 = above)", 0, 360, 135).setDecimalPrecision(0);
-      onlyWhen("light&lightLayer " + i);
-      slider("lightHeight" + i, "height", 10, 80, 35).setDecimalPrecision(0);
-      onlyWhen("light&lightLayer " + i);
-      colourPicker("shadowColour" + i, "its shadow's colour", color(0));
-      onlyWhen("light&lightLayer " + i);
-    }
-    row(20);
-    label("THICK PAINT  (all the layers)", 0);
-    onlyWhen("light");
-    slider("lightFrom", "from  (90 = above)", 0, 360, 135).setDecimalPrecision(0);
-    onlyWhen("light");
-    slider("lightHeight", "height", 10, 80, 35).setDecimalPrecision(0);
-    onlyWhen("light");
-    slider("lightShine", "shine", 0, 1, 0.3);
-    onlyWhen("light");
-    slider("lightMatte", "matte  (soft edges, light shadows)", 0, 1, 0);
-    onlyWhen("light");
-    row(6);
-    onlyWhen("light");
-
-    sections++;
-    recolourSection = sections - 1;
-    row(31);
-    Toggle ro = cp5.addToggle("recolourOpen").setSize(20, 20).setValue(false);
-    ro.setColorBackground(toolOff).setColorForeground(toolOffHover).setColorActive(toolOn);
-    ro.setCaptionLabel("RECOLOUR");
-    ro.getCaptionLabel().align(ControlP5.RIGHT_OUTSIDE, ControlP5.CENTER).setPaddingX(8);
-    register("recolourOpen", ro);
-    put(ro, 0, 6);
-    toggle("recolourOn", "on", true, 240);
-    cur.dy.set(cur.dy.size() - 1, 8);
-    cur.itemWhen.set(cur.itemWhen.size() - 1, "recolour&recolourLayers");
-    // (on the masses or the mesh: the output window shows the palette without its changes)
-    toggle("recolourAsMade", "as generated", false, 180);
-    cur.dy.set(cur.dy.size() - 1, 8);
-    cur.itemWhen.set(cur.itemWhen.size() - 1, "recolourPal");
-    row(6);
-    onlyWhen("recolour");
-    row(48);
-    label("layer", 0);
-    radioAt("recolourLayer", concat(LAYER_NAMES, new String[] { "masses", "mesh" }), 0, 60, 36);
-    RadioButton rl = (RadioButton) all.get("recolourLayer");
-    rl.getItem(LAYERS).setPosition(0, 24);          // the palette's two on a line of their own
-    rl.getItem(LAYERS + 1).setPosition(88, 24);
-    Textlabel rp = cp5.addTextlabel("recolourPalLabel").setText("palette").setColorValue(dark);
-    put(rp, -4, 26);
-    onlyWhen("recolour");
-    row(32);
-    button("recolourNew", "READ COLOURS", 0, 100);
-    cur.itemWhen.set(cur.itemWhen.size() - 1, "recolourLayers");
-    button("recolourRandom", "RANDOM NUDGE", 106, 110);
-    recolourText = cp5.addTextlabel("recolourText").setText("").setColorValue(dark);
-    put(recolourText, 222, 6);
-    onlyWhen("recolour");
-    row(SWATCH_H * ((RECOLOURS + SWATCH_COLS - 1) / SWATCH_COLS) + 6);
-    recolourGrid = cur;
-    onlyWhen("recolour&recolourLayers");
-    row(SWATCH_H * ((PALETTE_SIZE + SWATCH_PAL_COLS - 1) / SWATCH_PAL_COLS) + 6);
-    recolourPalGrid = cur;
-    onlyWhen("recolour&recolourPal");
-    slider("recolourHue", "hue  (degrees)", -180, 180, 0).setDecimalPrecision(0);
-    onlyWhen("recolour");
-    slider("recolourSat", "saturation", 0, 2, 1);
-    onlyWhen("recolour");
-    slider("recolourBri", "brightness", 0, 2, 1);
-    onlyWhen("recolour");
-    slider("recolourReach", "reach  (how far it spreads)", 0.02, 0.3, 0.08);
-    onlyWhen("recolour&recolourLayers");
-    row(32);
-    button("recolourAll", "ALL", 0, 50);
-    button("recolourNone", "NONE", 56, 60);
-    button("recolourResetPicked", "RESET CHOSEN", 122, 112);
-    button("recolourResetAll", "RESET ALL", 240, 80);
-    onlyWhen("recolour");
-    row(4);
-
-    // MERGE, under RECOLOUR (the Layers tab's mergeLayers): the first layer's paint put into the second,
-    // over or under it as they're stacked, and the first left empty. Its title line has a box like LIGHT's
-    sections++;
-    mergeSection = sections - 1;
-    row(31);
-    Toggle mo = cp5.addToggle("mergeOpen").setSize(20, 20).setValue(false);
-    mo.setColorBackground(toolOff).setColorForeground(toolOffHover).setColorActive(toolOn);
-    mo.setCaptionLabel("MERGE");
-    mo.getCaptionLabel().align(ControlP5.RIGHT_OUTSIDE, ControlP5.CENTER).setPaddingX(8);
-    register("mergeOpen", mo);
-    put(mo, 0, 6);
-    row(26);
-    label("first", 0);
-    radioAt("mergeFrom", LAYER_NAMES, -1, 60, 36);
-    onlyWhen("merge");
-    row(26);
-    label("into", 0);
-    radioAt("mergeInto", LAYER_NAMES, -1, 60, 36);
-    onlyWhen("merge");
-    row(32);
-    button("mergeNow", "MERGE", 0, 80);
-    mergeText = cp5.addTextlabel("mergeText").setText("").setColorValue(dark);
-    put(mergeText, 88, 6);
-    onlyWhen("merge");
-    row(4);
-    onlyWhen("merge");
 
     // ---------------------------------------------------- column 3: APPLY, MOVEMENT, COLOUR
     // ... of the tool chosen in column 2. Every tool has its own set; only the chosen one's shows
@@ -947,15 +929,22 @@ public class Panel extends PApplet {
     onlyWhen("applyOpen");
     for (int i = 0; i < TOOLS.length; i++) {
       String n = TOOLS[i], when = "edit " + n + "&applyOpen";
-      // (Tri Centers and Vertices are only the splatter's)
-      int choices = n.equals("splat") ? inAreaNames.length : AREA_TRI_CENTERS;
-      radio(n + "_inArea", java.util.Arrays.copyOf(inAreaNames, choices), 3, -1);
-      cur.h += 22;
+      // (Tri Centers and Vertices are only the splatter's: the others have them, hidden and locked,
+      // so every tool's choices are the same numbers. Shown in AREA_ORDER, two to a line after All)
+      boolean splat = n.equals("splat");
+      radio(n + "_inArea", inAreaNames, 3, -1);
       onlyWhen(when);
       RadioButton a = (RadioButton) all.get(n + "_inArea");
-      for (int k = 0; k < choices; k++) {
-        a.getItem(k).setPosition(k == 0 ? 0 : k % 2 == 1 ? 70 : 190, max(0, (k - 1) / 2) * 22);
+      int shownCount = 0;
+      for (int k : AREA_ORDER) {
+        if (areaSite(k) && !splat) {
+          a.getItem(k).setVisible(false).lock();
+          continue;
+        }
+        a.getItem(k).setPosition(shownCount == 0 ? 0 : shownCount % 2 == 1 ? 70 : 190, max(0, (shownCount - 1) / 2) * 22);
+        shownCount++;
       }
+      cur.h = ((shownCount - 2) / 2 + 1) * 22 + 6;
       closesApply(n + "_inArea");
       row(24);
       radioAt(n + "_areaSide", new String[] { "in the area", "outside it" }, 0, 0, 88);
@@ -964,30 +953,6 @@ public class Panel extends PApplet {
       cur.itemWhen.set(cur.itemWhen.size() - 1, "makesMarks");      // (erase and COPY always stop at the edge)
       onlyWhen(when + "&areaUsed");
     }
-    // the zone (the Zone tab): two maps in levels, the second on top - which levels of each show, and how
-    // see-through each is. One zone, for every tool; here with IN AREA's Zone, or START AT's "in zone"
-    row(22);
-    label("THE ZONE  -  two maps in 24 greys, the second on top", 0);
-    onlyWhen("applyOpen&zoneShown");
-    for (int k = 0; k < 2; k++) {
-      String z = k == 0 ? "zoneA" : "zoneB";
-      row(24);
-      label(k == 0 ? "map 1" : "map 2", 0);
-      list(k == 0 ? "zoneMapA" : "zoneMapB", zoneMapNames, k == 0 ? 2 : 3, 60, 130);
-      onlyWhen("applyOpen&zoneShown");
-      range(z + "Levels", "levels shown", 0, ZONE_LEVELS - 1, 0, ZONE_LEVELS - 1);
-      onlyWhen("applyOpen&zoneShown");
-      slider(z + "Clear", "transparency", 0, 1, k == 0 ? 0 : 0.4);
-      onlyWhen("applyOpen&zoneShown");
-    }
-    // expand: the levels left in the zone spread over 1 .. 24, gaps and all (COLOUR's carry "expand" uses them)
-    row(24);
-    toggle("zoneExpand", "expand  (the levels left, spread over 1 .. 24)", false, 0);
-    onlyWhen("applyOpen&zoneShown");
-    row(22);
-    zoneText = cp5.addTextlabel("zoneText").setText("").setColorValue(dark);
-    put(zoneText, -4, 2);
-    onlyWhen("applyOpen&zoneShown");
     row(20);
     label("in these colours", 0);
     onlyWhen("applyOpen&areaColours");
@@ -1052,11 +1017,11 @@ public class Panel extends PApplet {
     // its two parts - which way marks go, and where they start - each on a slightly different shade of the box's colour (Row's band, drawn in drawBands)
     for (int i = 0; i <= T_SCRAPE; i++) {
       String n = TOOLS[i];
-      if (n.equals("outline")) continue;       // it goes where the face is
       curBand = 1;
-      if (!n.equals("splat") && !n.equals("flow") && !n.equals("sponge")) {
-        // (LINES' darkest creases go where the creases do)
-        String steers = "edit " + n + (n.equals("line") ? "&lineWander" : "");
+      if (isLineSlot(i)) lineMovement(n, i - FIRST_LINE);       // a line's PATH and HOW MUCH
+      if (!n.equals("splat") && !n.equals("sponge")) {
+        // (of LINES' paths, only wander is pulled along the form)
+        String steers = "edit " + n + (isLineSlot(i) ? "&path " + n + " 0" : "");
         // (the brush's and knife's marks go every which way at 0, so which way the form goes, and a
         // map turning it down, do nothing then)
         String followed = steers + (i <= 1 ? "&follows " + n : "");
@@ -1070,13 +1035,14 @@ public class Panel extends PApplet {
         onlyWhen(followed);
       }
       curBand = 2;
+      int startRows = columns.get(columns.size() - 1).size();
       row(20);
       label("START AT", 0);
       onlyWhen("edit " + n);
       // vertex / tri: a corner or the middle of a triangle of the mesh (SETUP 4); blob: the middle
       // of one of the masses (SETUP 2) - each one as likely as any other (Marks tab)
       radio(n + "_startAt", new String[] { "random", "weighted by map", "grid", "mouse (2D, hold button)",
-        "on the outline  (SETUP 3)", "at vertex  (mesh)", "at tri  (mesh)", "at blob  (masses)", "in zone  (set in APPLY)" }, 2, 0);
+        "on the outline  (SETUP 3)", "at vertex  (mesh)", "at tri  (mesh)", "at blob  (masses)", "in zone  (ZONE)" }, 2, 0);
       onlyWhen("edit " + n);
       // the grid: one pass from the top left, started again by RUN and CARRY ON
       slider(n + "_gridSize", "grid spacing  (x the usual)", 0.2, 5, 1);
@@ -1089,6 +1055,11 @@ public class Panel extends PApplet {
       onlyWhen("edit " + n + "&weighted " + n);
       slider(n + "_spread", "spread round the mouse", 0, 300, 60).setDecimalPrecision(0);
       onlyWhen("edit " + n + "&mouse " + n);
+      // (the outline path goes where the outline does)
+      if (isLineSlot(i)) {
+        ArrayList<Row> col = columns.get(columns.size() - 1);
+        for (int q = startRows; q < col.size(); q++) col.get(q).when += "&notPath " + n + " " + PATH_OUTLINE;
+      }
     }
     ArrayList<Row> moveCol = columns.get(columns.size() - 1);
     for (int i = moveRows; i < moveCol.size(); i++) moveCol.get(i).when += "&makesMarks&moveOpen&hasMove";
@@ -1101,18 +1072,25 @@ public class Panel extends PApplet {
     float[] contrastDefault = { 0, 0, 0.5, 0.6, 0.55, 0, 0.9, 0 };
     for (int i = 0; i < PAINT_TOOLS; i++) {
       String n = TOOLS[i];
-      // flow and outline can draw in one colour of your own instead
-      if (n.equals("flow") || n.equals("outline")) {
+      // LINES can draw in one colour of your own instead - or one that changes along the line
+      if (isLineSlot(i)) {
         row(24);
         toggle(n + "_one", "one colour", false, 0);
         onlyWhen("edit " + n);
         colourPicker(n + "_ink", "the colour", color(35, 30, 28));
         onlyWhen("edit " + n + "&one " + n);
+        row(24);
+        toggle(n + "_along", "colour changes along the line", false, 0);
+        onlyWhen("edit " + n + "&notOne " + n);
+        slider(n + "_every", "pixels till a new colour", 2, 500, 24).setDecimalPrecision(0);
+        onlyWhen("edit " + n + "&notOne " + n + "&along " + n);
+        slider(n + "_blendOver", "blend  (0: at once)", 0, 1, 1);
+        onlyWhen("edit " + n + "&notOne " + n + "&along " + n);
       }
       row(20);
       label("pick up from", 0);
       onlyWhen("edit " + n);
-      radio(n + "_pickup", new String[] { "photo", "canvas (wet)", "mix", "masses", "random  (accent ranges)", "palette  (SETUP 5)", "mesh", "mesh  (palette)" }, 2, 0);
+      radio(n + "_pickup", new String[] { "photo", "canvas (wet)", "mix", "masses", "random  (accent ranges)", "palette  (SETUP 5)", "mesh", "mesh  (palette)", "zone  (photo)", "zone  (palette)" }, 2, 0);
       onlyWhen("edit " + n);
       // (palette: the palette colour of the mass under the point, exactly - the Palette Gen tab;
       // mesh (palette): of the mesh's shape under it - the Mesh tab)
@@ -1225,7 +1203,7 @@ public class Panel extends PApplet {
     colorMode(RGB, 255);
     for (int i = 0; i < layerSection.length; i++) blockColour[layerSection[i]] = LAYER_COLOURS[i];
     for (int i = 0; i < TOOLS.length; i++) blockColour[toolSection[i]] = TOOL_COLOURS[i];
-    for (int s : new int[] { viewSection, autoSection, recolourSection, lightSection, mergeSection }) blockColour[s] = viewBase;
+    for (int s : new int[] { viewSection, autoSection, recolourSection, lightSection, mergeSection, zoneSection }) blockColour[s] = viewBase;
     layout();
     ready = true;
   }
@@ -1258,6 +1236,14 @@ public class Panel extends PApplet {
       for (int i = 0; i < LAYERS; i++) layerRow.dy.set(layerItem[i], VIEW_TOP + 22 * (LAYERS - 1 - layerPosition(i)));
       layoutWanted = true;
     }
+    // every setup box just done: they fold away under SETUP DONE
+    boolean complete = setupComplete();
+    if (complete != wasComplete) {
+      if (complete) setupFolded = true;
+      wasComplete = complete;
+      layoutWanted = true;
+    }
+    setupBarText.setText(setupFolded ? "SETUP DONE      (click to see the boxes)" : "SETUP DONE      (click to fold the boxes away)");
     if (layoutWanted) layout();
     // the coloured blocks behind the sections (the controls are drawn on top after this)
     noStroke();
@@ -1266,12 +1252,12 @@ public class Panel extends PApplet {
     for (int i = 0; i < sections; i++) {
       if (block[i] == null) continue;
       int k = java.util.Arrays.asList(boxSecsList(boxSecs)).indexOf(i);
-      fill(k >= 0 ? (setupDone[k] ? boxGreen : boxRed) : blockColour[i]);
+      fill(i == setupBarSection ? doneGreen : k >= 0 ? (setupDone[k] ? boxGreen : boxRed) : blockColour[i]);
       rect(block[i][0] - 8, block[i][1], colW - 12, block[i][2] - block[i][1], 8);
     }
     drawBands();
     // what's in AUTOMATION, RECOLOUR, LIGHT and MERGE, on one of VIEW's blues
-    for (int s : new int[] { autoSection, recolourSection, lightSection, mergeSection }) {
+    for (int s : new int[] { autoSection, recolourSection, lightSection, mergeSection, zoneSection }) {
       float[] b = block[s];
       if (b == null || b[2] - b[1] < 40) continue;       // (only its title)
       fill(layersBlue);
@@ -1378,9 +1364,11 @@ public class Panel extends PApplet {
       if (picking == PICK_AREA) picking = PICK_NONE;     // (it was for the tool before)
       layoutWanted = true;
     }
+    showLineSlots();
     for (int i = 0; i < TOOLS.length; i++) {
+      if (isLineSlot(i)) continue;
       ((Toggle) all.get(TOOLS[i] + "_on")).setCaptionLabel(toolTitles[i]
-        + (toolFolded && value(TOOLS[i] + "_on") > 0.5 ? "     (RECOLOUR is open)" : ""));
+        + (toolFolded && value(TOOLS[i] + "_on") > 0.5 ? "     (no room: AUTOMATION is open)" : ""));
     }
     if (areaUsed() && !areaPicked()) applyOpen = true;     // (it stays open till its title's clicked)
     showPickButtons();
@@ -1467,6 +1455,11 @@ public class Panel extends PApplet {
       return;
     }
     if (listOpen) return;
+    if (setupComplete() && inBlock(setupBarSection, 0)) {       // SETUP DONE: the boxes shown or folded
+      if (openSetup < 0) setupFolded = !setupFolded;
+      layoutWanted = true;
+      return;
+    }
     if (gated && !overSetup() && !inBlock(viewSection, 0)) return;   // the rest is greyed out
     if (swatchClicked()) return;
     if (paletteSwatchClicked()) return;
@@ -1579,7 +1572,7 @@ public class Panel extends PApplet {
 
   boolean areaPicked() {
     int a = (int) value(editing + "_inArea");
-    if (!areaUsed()) return a == AREA_ALL || a >= AREA_TRI_CENTERS;
+    if (!areaUsed()) return a == AREA_ALL || areaSite(a);
     if (a == AREA_ZONE) return true;
     if (areaPatches()) return patchCount[areaKind()] > 0;
     for (boolean b : areaPick) if (b) return true;
@@ -1587,18 +1580,18 @@ public class Panel extends PApplet {
   }
 
   // whether its area is one that needs some choosing - colours, or blobs, triangles ...
-  // whether APPLY shows the zone's settings: IN AREA's Zone, or START AT's "in zone"
-  boolean zoneShown() {
-    return (int) value(editing + "_inArea") == AREA_ZONE || (int) value(editing + "_startAt") == 8;
-  }
-
   boolean areaUsed() {
     return areaIsPart((int) value(editing + "_inArea"));
   }
 
   boolean areaColours() {
+    return areaByColour((int) value(editing + "_inArea"));
+  }
+
+  // IN AREA on Zone Photo / Zone Palette: the zone's shades it goes by (the Zone tab), or -1
+  int areaZoneShade() {
     int a = (int) value(editing + "_inArea");
-    return a == AREA_MASS_COLOUR || a == AREA_MESH_COLOUR;
+    return a == AREA_ZONE_PHOTO ? ZONE_PHOTO : a == AREA_ZONE_PALETTE ? ZONE_PALETTE : -1;
   }
 
   boolean areaPatches() {
@@ -1646,7 +1639,7 @@ public class Panel extends PApplet {
     int s = max(0, (int) start.getValue());
     String at = ((RadioButton) start).getItem(s).getCaptionLabel().getText();
     if (at.startsWith("weighted")) at = "weighted by " + mapNames[constrain((int) value(editing + "_startMap"), 0, mapNames.length - 1)];
-    return way + "start at:  " + at.replace("at ", "").replace("  (SETUP 3)", "").replace(" (2D, hold button)", "").replace("  (set in APPLY)", "");
+    return way + "start at:  " + at.replace("at ", "").replace("  (SETUP 3)", "").replace(" (2D, hold button)", "").replace("  (ZONE)", "");
   }
 
   int toolIndex() {
@@ -2208,7 +2201,12 @@ public class Panel extends PApplet {
     }
     // each colour with how much of the picture it covers in the masses (%), or crossed out if no
     // mass is given it - that one has no area
+    // (on the zone: its colours - the masses' paints for Zone Photo - and how much of it each covers)
     float[] use = value(editing + "_inArea") == AREA_MESH_COLOUR ? meshPaletteUse : paletteUse;
+    if (areaZoneShade() >= 0) {
+      use = zoneUse;
+      if (zoneStripColours.length == now.length) now = zoneStripColours;
+    }
     float w = (colW - 28) / (float) STRIP_COLS;
     textSize(10);
     for (int i = 0; i < now.length; i++) {
@@ -2267,12 +2265,15 @@ public class Panel extends PApplet {
   // choice goes by
   int pickMap() {
     int a = (int) value(editing + "_inArea");
+    if (a == AREA_ZONE_PHOTO) return VIEW_ZONE_PHOTO;
+    if (a == AREA_ZONE_PALETTE) return VIEW_ZONE_PALETTE;
     return patchKind(a) >= 0 ? patchView[patchKind(a)] : a == AREA_MESH_COLOUR ? VIEW_PAL_MESH : VIEW_PAL_MASSES;
   }
 
   // what IN AREA's choosing is done on: "MASSES", "MESH" or "PHOTO"
   String areaWhat() {
     int a = (int) value(editing + "_inArea");
+    if (areaZoneShade() >= 0) return "ZONE";
     return patchKind(a) >= 0 ? patchWhere[patchKind(a)].toUpperCase() : a == AREA_MESH_COLOUR ? "MESH" : "MASSES";
   }
 
@@ -2336,11 +2337,19 @@ public class Panel extends PApplet {
     else if (n.startsWith("layerUp")) command("moveLayer " + n.substring(7) + " 1");
     else if (n.startsWith("layerDown")) command("moveLayer " + n.substring(9) + " -1");
     // switching a tool on chooses it, so its settings show, and switches the others off
+    // (LINES' slots can be on together - any other tool switches them off, and they it)
     else if (n.endsWith("_on") && e.getValue() > 0.5) {
       editing = n.substring(0, n.length() - 3);
+      boolean line = isLineSlot(editing);
       for (String t : TOOLS) {
-        if (!t.equals(editing) && value(t + "_on") > 0.5) all.get(t + "_on").setValue(0);
+        if (!t.equals(editing) && value(t + "_on") > 0.5 && !(line && isLineSlot(t))) all.get(t + "_on").setValue(0);
       }
+      layoutWanted = true;
+    }
+    // clicking a slot's name in LINES shows its settings
+    else if (n.equals("lineEdit") && e.getValue() >= 0) {
+      editing = TOOLS[FIRST_LINE + (int) e.getValue()];
+      layoutWanted = true;
     }
   }
 
@@ -2369,8 +2378,19 @@ public class Panel extends PApplet {
     if (when.equals("moveFolded")) return moveFolded[toolIndex()];
     if (when.equals("hasColour")) return hasColour();
     if (when.startsWith("one ")) return value(when.substring(4) + "_one") > 0.5;
+    if (when.startsWith("notOne ")) return value(when.substring(7) + "_one") < 0.5;
+    if (when.startsWith("along ")) return value(when.substring(6) + "_along") > 0.5;
+    // a line slot's path is one of these: "path lineA 1|5"; or isn't: "notPath lineA 4"
+    if (when.startsWith("path ") || when.startsWith("notPath ")) {
+      String[] w = when.split(" ");
+      int p = (int) value(w[1] + "_path");
+      boolean in = false;
+      for (String q : w[2].split("\\|")) in |= p == Integer.parseInt(q);
+      return when.startsWith("path ") ? in : !in;
+    }
     if (when.equals("recolour")) return value("recolourOpen") > 0.5;
     if (when.equals("light")) return value("lightOpen") > 0.5;
+    if (when.equals("zone")) return value("zoneOpen") > 0.5;
     if (when.equals("merge")) return value("mergeOpen") > 0.5;
     if (when.startsWith("lightLayer ")) return round(value("lightLayer")) == Integer.parseInt(when.substring(11));
     if (when.equals("recolourLayers")) return recolourKind == 0;
@@ -2379,29 +2399,26 @@ public class Panel extends PApplet {
     if (when.equals("erase")) return erasing();
     if (when.equals("notErase")) return !erasing();
     if (when.equals("makesMarks")) return !erasing() && !editing.equals("copy");
-    if (when.equals("zoneShown")) return zoneShown();
     if (when.equals("areaPickable")) return areaUsed() && (int) value(editing + "_inArea") != AREA_ZONE;
     if (when.equals("copyGrey")) return greyMap((int) value("copyWhat") + VIEW_PHOTO);
     if (when.equals("copyTint")) return value("copyTint") > 0.5;
-    if (when.startsWith("boxShown ")) return openSetup < 0 || Integer.parseInt(when.substring(9)) <= openSetup;
+    if (when.equals("setupDone")) return setupComplete();
+    if (when.startsWith("boxShown ")) return (!setupFolded || !setupComplete() || openSetup >= 0)
+      && (openSetup < 0 || Integer.parseInt(when.substring(9)) <= openSetup);
     if (when.startsWith("boxOpen ")) return openSetup == Integer.parseInt(when.substring(8));
     if (when.equals("noSetupOpen")) return openSetup < 0;
     if (when.equals("outlineFace")) return value("outline_kind") == 0;
     if (when.equals("outlineObjects")) return value("outline_kind") == 1;
     if (when.equals("fieldSwirls")) return value("field_mouse") == 0;
     if (when.equals("fieldWave")) return value("field_wave") > 0;
-    if (when.equals("hasMove")) return !editing.equals("outline") && !(editing.equals("knife") && value("knife_perTri") > 0.5);
+    if (when.equals("hasMove")) return !(editing.equals("knife") && value("knife_perTri") > 0.5);
     if (when.equals("knifeTri")) return value("knife_perTri") > 0.5;
     if (when.equals("knifeFree")) return value("knife_perTri") < 0.5;
-    if (when.equals("flowColour")) return value("flow_src") < 2;     // the photo or the masses
-    if (when.equals("lineWander")) return value("line_kind") == 0;
-    if (when.equals("lineCreases")) return value("line_kind") == 1;
-    if (when.equals("pencilSteers")) return value("pencil_kind") < 2;
-    if (when.equals("pencilFlow")) return value("pencil_kind") == 1;
-    if (when.equals("pencilHatch")) return value("pencil_hatch") > 0;
+    if (when.equals("flowColour")) return value(editing + "_src") < 2;     // the photo or the masses
+    if (when.equals("creaseLight")) return value(editing + "_creaseSrc") == 0;
     if (when.equals("knifeFlat")) return !carryTextured((int) value("knife_carry"));   // chunk and copy have no streaks
-    if (when.equals("splatSites")) return value("splat_inArea") >= AREA_TRI_CENTERS;
-    if (when.equals("splatFree")) return value("splat_inArea") < AREA_TRI_CENTERS;
+    if (when.equals("splatSites")) return areaSite((int) value("splat_inArea"));
+    if (when.equals("splatFree")) return !areaSite((int) value("splat_inArea"));
     if (when.equals("splatBlob")) return value("splat_blob") > 0.5;
     if (when.equals("splatDrops")) return value("splat_blob") < 0.5;
     if (when.equals("splatFlat")) return !carryTextured((int) value("splat_carry"));   // (nor colours to vary)
@@ -2511,17 +2528,21 @@ public class Panel extends PApplet {
     float[][] b = new float[sections][];
     float[] top = new float[columns.size()];
     float runY = runTop();
-    // column 2: if the tool's settings leave no room for RECOLOUR, only its title shows. Column 1: if the
-    // setup boxes leave no room for AUTOMATION's sliders (above VIEW), they're folded away
+    // (how much of each top column is used, for the folding in column 2 below)
     float[] used = new float[topColumns];
     for (int i = 0; i < columns.size(); i++) {
-      if (colBottom.get(i) == 1) continue;
+      if (colBottom.get(i) != 0) continue;
       for (Row r : columns.get(i)) if (shown(r.when)) used[colAt.get(i)] += r.h;
     }
-    toolFolded = 8 + used[1] > runY;
-    float under = 0;
-    for (Row r : columns.get(viewColumn)) if (shown(r.when)) under += r.h;
-    boolean autoFolded = 8 + used[0] + under > height - 36;
+    // column 2: AUTOMATION's sliders fold away first, then the tool's settings
+    float autoAll = 0, autoTitles = 0;
+    for (Row r : columns.get(autoColumn)) {
+      if (!shown(r.when)) continue;
+      autoAll += r.h;
+      if (!r.autoSetting) autoTitles += r.h;
+    }
+    boolean autoFolded = 8 + used[1] + autoAll > runY;
+    toolFolded = 8 + used[1] + autoTitles > runY;
     for (int i = 0; i < columns.size(); i++) {
       float x = 16 + colAt.get(i) * colW, y = 8;
       if (colBottom.get(i) > 0) {
@@ -2780,6 +2801,134 @@ public class Panel extends PApplet {
     (live ? liveNames : setupNames).add(name);
     if (inSetup) setupGroup.add(name);
     if (inView) viewGroup.add(name);
+  }
+
+  // a line slot's MOVEMENT: its PATH, the path's own settings, and HOW MUCH (k: the slot, 0 .. 3)
+  void lineMovement(String n, int k) {
+    int[] path = { PATH_TRACE, PATH_FLOW, PATH_OUTLINE, PATH_CREASES };
+    float[] count = { 10, 4, 1, 3 }, speed = { 24, 30, 20, 30 }, length = { 700, 300, 300, 200 };
+    String e = "edit " + n + "&path " + n + " ";
+    row(20);
+    label("PATH", 0);
+    onlyWhen("edit " + n);
+    radio(n + "_path", pathNames, 3, path[k]);
+    onlyWhen("edit " + n);
+    // wander
+    slider(n + "_wander", "wander", 0, 1, 0.4);
+    onlyWhen(e + PATH_WANDER);
+    // trace edges and hatch: a map, and where its edge is
+    row(28);
+    label("map", 0);
+    list(n + "_map", java.util.Arrays.copyOfRange(mapNames, 1, mapNames.length), 3, 34, 130);
+    toggle(n + "_inv", "follow the light parts", false, 176);
+    onlyWhen(e + PATH_TRACE + "|" + PATH_HATCH);
+    slider(n + "_level", "level  (where the edge is)", 0, 1, 0.45);
+    onlyWhen(e + PATH_TRACE + "|" + PATH_HATCH);
+    slider(n + "_hold", "how tightly it steers", 0, 1, 0.5);
+    onlyWhen(e + PATH_TRACE);
+    slider(n + "_hatchAngle", "hatching angle", 0, 180, 45).setDecimalPrecision(0);
+    onlyWhen(e + PATH_HATCH);
+    slider(n + "_groups", "groups a frame", 0.1, 10, 1);
+    onlyWhen(e + PATH_HATCH);
+    // flow: which picture steers it
+    row(28);
+    label("steered by", 0);
+    list(n + "_src", flowSources, 0, 70, 120);
+    onlyWhen(e + PATH_FLOW);
+    radio(n + "_channel", flowChannels, 3, 0);
+    onlyWhen(e + PATH_FLOW + "&flowColour");
+    slider(n + "_smooth", "smoothing", 0, 30, 2).setDecimalPrecision(0);
+    onlyWhen(e + PATH_FLOW);
+    slider(n + "_turn", "turn the flow  (degrees)", 0, 360, 0).setDecimalPrecision(0);
+    onlyWhen(e + PATH_FLOW);
+    slider(n + "_steer", "how hard it turns", 0, 1, 0.4);
+    onlyWhen(e + PATH_FLOW);
+    // creases: the light map's darkest, or the zone's boundaries (the Creases tab)
+    radio(n + "_creaseSrc", new String[] { "light map's darkest", "zone boundaries" }, 2, 0);
+    onlyWhen(e + PATH_CREASES);
+    slider(n + "_darkest", "darkest  (% of light map)", 0.5, 15, 4);
+    onlyWhen(e + PATH_CREASES + "&creaseLight");
+    slider(n + "_lift", "lift it between parts", 0, 1, 0);
+    onlyWhen(e + PATH_CREASES);
+    // outline: SETUP 3's
+    row(24);
+    toggle(n + "_loop", "start again when done", false, 0);
+    toggle(n + "_join", "one unbroken line", false, 180);
+    onlyWhen(e + PATH_OUTLINE);
+    // how much
+    row(20);
+    label("HOW MUCH", 0);
+    onlyWhen("edit " + n + "&notPath " + n + " " + PATH_HATCH);
+    slider(n + "_count", "lines at once", 1, 40, count[k]).setDecimalPrecision(0);
+    onlyWhen(e + PATH_WANDER + "|" + PATH_TRACE + "|" + PATH_FLOW + "|" + PATH_CREASES);
+    slider(n + "_speed", "speed  (pixels a frame)", 2, 400, speed[k]).setDecimalPrecision(0);
+    onlyWhen("edit " + n + "&notPath " + n + " " + PATH_HATCH);
+    slider(n + "_length", "length", 10, 3000, length[k]).setDecimalPrecision(0);
+    onlyWhen(e + PATH_WANDER + "|" + PATH_TRACE + "|" + PATH_FLOW + "|" + PATH_CREASES);
+  }
+
+  // LINES' box: its title, each slot's on / off box beside its name (a radio button: whose settings
+  // show), then the pen of the slot shown
+  RadioButton lineEdit;
+  void linesBox() {
+    inTools = false;
+    sections++;
+    for (int k = 0; k < LINE_SLOTS; k++) toolSection[FIRST_LINE + k] = sections - 1;
+    row(31);
+    Textlabel title = cp5.addTextlabel("header LINES").setText("LINES").setColorValue(color(20));
+    put(title, -4, 12);
+    row(LINE_SLOTS * 24 + 4);
+    lineEdit = cp5.addRadioButton("lineEdit").setSize(16, 16).setItemsPerRow(1).setSpacingRow(8);
+    for (int k = 0; k < LINE_SLOTS; k++) {
+      String n = TOOLS[FIRST_LINE + k];
+      Toggle t = cp5.addToggle(n + "_on").setSize(20, 20).setValue(false);
+      t.setColorBackground(toolOff).setColorForeground(toolOffHover).setColorActive(toolOn);
+      t.setCaptionLabel("");
+      register(n + "_on", t);
+      put(t, 0, 24 * k);
+      lineEdit.addItem("lineEdit " + k, k);
+      lineEdit.getItem(k).setCaptionLabel(char('A' + k) + "");
+    }
+    lineEdit.deactivateAll();
+    register("lineEdit", lineEdit);
+    put(lineEdit, 32, 2);
+    // the pens: how the line looks, whatever its path
+    float[] width = { 1.8, 2, 2, 1.2 }, pressure = { 0.6, 0.3, 0.5, 0.4 }, wobble = { 0.35, 0, 0.3, 0 };
+    float[] passes = { 2, 1, 1, 1 }, grain = { 0.5, 0, 0, 0 };
+    for (int k = 0; k < LINE_SLOTS; k++) {
+      curTool = TOOLS[FIRST_LINE + k];
+      inTools = true;
+      row(20);
+      label("the pen", 0);
+      onlyWhen("edit " + curTool);
+      lineSlider("width", "width", 0.3, 12, width[k]);
+      lineSlider("pressure", "width changes  (pressure)", 0, 1, pressure[k]);
+      lineSlider("wobble", "wobble", 0, 1, wobble[k]);
+      lineSlider("broken", "broken", 0, 1, 0);
+      lineSlider("passes", "passes over each line", 1, 6, passes[k]).setDecimalPrecision(0);
+      lineSlider("grain", "paper grain  (0: ink)", 0, 1, grain[k]);
+    }
+    inTools = false;
+  }
+
+  // a slider in LINES' box for the slot being built, shown while its settings are
+  Slider lineSlider(String name, String caption, float lo, float hi, float value) {
+    Slider s = slider(curTool + "_" + name, caption, lo, hi, value);
+    onlyWhen("edit " + curTool);
+    return s;
+  }
+
+  // each slot's name with its path, and which one's settings show (none while another tool's do)
+  void showLineSlots() {
+    for (int k = 0; k < LINE_SLOTS; k++) {
+      String n = TOOLS[FIRST_LINE + k];
+      lineEdit.getItem(k).setCaptionLabel(char('A' + k) + "     " + pathNames[constrain((int) value(n + "_path"), 0, pathNames.length - 1)]);
+    }
+    int want = isLineSlot(editing) ? java.util.Arrays.asList(TOOLS).indexOf(editing) - FIRST_LINE : -1;
+    if (round(lineEdit.getValue()) != want || (want >= 0 && !lineEdit.getState(want))) {
+      if (want < 0) lineEdit.deactivateAll();
+      else lineEdit.activate(want);
+    }
   }
 
   // a tool's box in column 2: its name with an on / off box - red off, green on. The rows made

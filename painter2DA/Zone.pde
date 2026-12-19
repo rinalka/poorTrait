@@ -1,17 +1,19 @@
-// Zone: a picture made from two of the maps - IN AREA's "Zone" (the Area tab), and MOVEMENT's
-// "start at: in zone" (the Marks tab).
+// Zone: a picture made from two of the maps, set in the panel's ZONE box (above LIGHT) - used by IN
+// AREA's "Zone" (the Area tab), MOVEMENT's "start at: in zone" (the Marks tab), carry's expChunk and
+// expTwo, and as a map of its own, "zone", in the map lists: the pencil's and FLOW's (to steer them),
+// the "by" rows and START AT's "weighted by map" - in its greys as the ZONE box shows it (mapAt,
+// zoneValue below).
 //
 // Each of the two maps (importance, curvature, depth or light) is cut to 24 greys, levels 0 .. 23,
 // from its darkest to its lightest - the depth map's from black, the background, to white, the
 // nearest. Wherever the depth map is at 0 (the background), every map is at 0. Each map has a range
 // of levels in the zone, and a transparency; the second lies on top of the first. A pixel is in the
 // zone if its level on either map is in that map's range (and the map isn't wholly see-through) -
-// level 0, black, too. While APPLY is open with the zone in it, the output window shows the zone
-// instead of the painting: what's in it in its greys (the two maps' blended by their transparency,
+// level 0, black, too. While the ZONE box is open, the output window shows the zone instead of the
+// painting: what's in it in its greys (the two maps' blended by their transparency,
 // from black to a light grey - never white), and everything that isn't in it white.
 //
-// There's one zone, shared by every tool, set in APPLY: with IN AREA's Zone chosen, or "in zone" in
-// MOVEMENT's START AT.
+// There's one zone, shared by every tool.
 //
 // "expand": the levels left in the zone (each pixel's grey, to the nearest level) spread out so the
 // darkest of them is 1 and the lightest 24, the ones between where they fall in proportion - gaps and
@@ -27,6 +29,7 @@ final int ZONE_LIGHTEST = 200;     // the grey the lightest level shows as (whit
 String[] zoneMapNames = { "importance", "curvature", "depth", "light" };   // (mapNames 1 .. 4)
 byte[][] zoneLevel = new byte[zoneMapNames.length][];   // each map's level at each photo pixel
 String zoneLevelsFor = "";
+boolean[] zoneLeft;          // which levels are left in the zone
 boolean[] zoneOn;            // whether each photo pixel is in the zone
 byte[] zoneGrey;             // each photo pixel's level in the zone (0 .. 23, the nearest), -1 if not in it
 int[] zoneExpanded;          // with expand on: each level's expanded level (1 .. 24); null: not expanded
@@ -83,6 +86,7 @@ boolean zoneReady() {
   zoneOn = new boolean[n];
   zoneGrey = new byte[n];
   boolean[] left = new boolean[ZONE_LEVELS];
+  zoneLeft = left;
   for (int i = 0; i < n; i++) {
     int da = la[i], db = lb[i];
     float a1 = da >= aLo && da <= aHi ? aA : 0, a2 = db >= bLo && db <= bHi ? bA : 0;
@@ -190,6 +194,35 @@ PImage expandedTex(PImage tex, boolean wet) {
   return expandedImg;
 }
 
+// the zone as a map (mapNames' "zone"): its greys as the ZONE box shows them, 0 .. 1 - its levels from
+// black to a light grey (expanded, with expand on), and white where it isn't in the zone. (Checked
+// once a frame: whole maps are made from it a pixel at a time)
+int zoneValueFrame = -1;
+boolean zoneValueOK;
+
+float zoneValue(float x, float y) {
+  if (zoneValueFrame != frameCount) {
+    zoneValueOK = zoneReady();
+    zoneValueFrame = frameCount;
+  }
+  if (!zoneValueOK) return 1;
+  int lv = zoneGrey[pixelIndex(constrain(x, 0, photo.width - 1), constrain(y, 0, photo.height - 1))];
+  if (lv < 0) return 1;
+  if (zoneExpanded != null) lv = zoneExpanded[lv] - 1;
+  return lv * ZONE_LIGHTEST / (float) (ZONE_LEVELS - 1) / 255;
+}
+
+// what the zone is now, for the maps made from it to know when to be made again
+String zoneKey() {
+  zoneReady();
+  return zoneFor;
+}
+
+// the zone's level at (x, y) (0 .. 23), or -1 where it isn't in the zone - after zoneReady()
+int zoneLevelAt(float x, float y) {
+  return zoneGrey[pixelIndex(constrain(x, 0, photo.width - 1), constrain(y, 0, photo.height - 1))];
+}
+
 boolean inZone(float x, float y) {
   return zoneOn != null && zoneOn[pixelIndex(x, y)];
 }
@@ -204,12 +237,159 @@ float[] zoneStart() {
   return null;
 }
 
-// whether the output window shows the zone: APPLY's open, with the zone in it
+// whether the output window shows the zone: while the ZONE box is open
 boolean zoneShowing() {
-  return !panel.applyShut() && panel.zoneShown();
+  return v("zoneOpen") > 0.5;
 }
 
 void drawZone() {
   if (!zoneReady()) return;
-  image(zoneImage, 0, 0, width, height);
+  int shade = constrain((int) v("zoneShade"), ZONE_GREYS, ZONE_PALETTE);
+  image(shade != ZONE_GREYS && zoneTintReady(shade) ? zoneTintView[shade] : zoneImage, 0, 0, width, height);
 }
+
+// The zone in colours (ZONE's "shades"): instead of its greys, the masses' colours - their own, from
+// the photo (VIEW's "masses (photo)"), or SETUP 5's palette ("masses (palette)"). Each level left in
+// the zone is given the colour whose brightness (Lab lightness) is nearest its grey's (expanded, with
+// expand on) - but every level a colour of its own, as many different colours (and so areas) as
+// there are levels: they're shared out so the brightnesses, all together, are as near as can be
+// (assignment, the Palette Gen tab), and a level may get its second or third nearest when another
+// needs its nearest more. Both are maps of their own - VIEW's "zone (photo)" and "zone (palette)" -
+// and can be picked up from (COLOUR's pick up) and chosen in (IN AREA's Zone Photo / Zone Palette:
+// each colour of the zone is one of SETUP 5's, through the masses' paint it is, for the strip and PICK
+// ON THE ZONE). Outside the zone: white to see, the photo to pick up from.
+final int ZONE_GREYS = 0, ZONE_PHOTO = 1, ZONE_PALETTE = 2;
+int[][] zoneTint = new int[3][];         // [shades][level]: its colour
+int[][] zoneTintPal = new int[3][];      // [shades][level]: the palette colour it is (-1: not left)
+int[][] zoneTintPix = new int[3][];      // [shades]: each photo pixel's palette colour, -1 outside the zone
+PImage[] zoneTintView = new PImage[3], zoneTintPick = new PImage[3], zoneTintCopy = new PImage[3];
+String[] zoneTintFor = { "", "", "" };
+int[] zoneTintFrame = { -1, -1, -1 };
+boolean[] zoneTintOK = new boolean[3];
+
+// whether the zone in colours (shades 1 or 2) is ready, made again if the zone, the masses or the
+// palette have changed (checked once a frame)
+boolean zoneTintReady(int shade) {
+  if (zoneTintFrame[shade] != frameCount) {
+    zoneTintFrame[shade] = frameCount;
+    zoneTintOK[shade] = makeZoneTint(shade);
+  }
+  return zoneTintOK[shade];
+}
+
+boolean makeZoneTint(int shade) {
+  if (!zoneReady()) return false;
+  MassResult r = massShown;
+  int[] pal = panel.paletteFinal(), cols, palOf = null;
+  if (shade == ZONE_PHOTO) {
+    if (r == null || r.rgb == null) return false;
+    cols = adjustedPalette(r.rgb);
+    if (pal.length > 0) palOf = paletteMassChoice(r, pal);
+  } else {
+    if (pal.length == 0) return false;
+    cols = pal;
+  }
+  String key = zoneFor + " " + java.util.Arrays.toString(cols) + " " + java.util.Arrays.toString(palOf);
+  if (key.equals(zoneTintFor[shade])) return true;
+  // the levels left, and each one's brightness and each colour's
+  IntList levels = new IntList();
+  for (int lv = 0; lv < ZONE_LEVELS; lv++) if (zoneLeft[lv]) levels.append(lv);
+  float[] lab = new float[3], levelL = new float[levels.size()], colL = new float[cols.length];
+  for (int i = 0; i < levels.size(); i++) {
+    int lv = levels.get(i), e = zoneExpanded != null ? zoneExpanded[lv] - 1 : lv;
+    int g = round(e * 255 / (float) (ZONE_LEVELS - 1));
+    toLab(0xFF000000 | g << 16 | g << 8 | g, lab);
+    levelL[i] = lab[0];
+  }
+  for (int j = 0; j < cols.length; j++) {
+    toLab(cols[j], lab);
+    colL[j] = lab[0];
+  }
+  // a colour each, the brightnesses as near as can be (squared: no big misses to save small ones)
+  int n = max(levels.size(), cols.length);
+  double[][] cost = new double[n][n];
+  for (int i = 0; i < levels.size(); i++) {
+    for (int j = 0; j < n; j++) cost[i][j] = j < cols.length ? sq(levelL[i] - colL[j]) : 1e9;
+  }
+  int[] given = levels.size() > 0 ? assignment(cost) : new int[0];
+  int[] tint = new int[ZONE_LEVELS], tintPal = new int[ZONE_LEVELS];
+  java.util.Arrays.fill(tintPal, -1);
+  for (int i = 0; i < levels.size(); i++) {
+    int j = given[i];
+    if (j >= cols.length) {          // (more levels than colours: the nearest, shared)
+      float best = Float.MAX_VALUE;
+      for (int q = 0; q < cols.length; q++) {
+        if (abs(levelL[i] - colL[q]) < best) { best = abs(levelL[i] - colL[q]); j = q; }
+      }
+    }
+    int lv = levels.get(i);
+    tint[lv] = cols[j];
+    tintPal[lv] = palOf != null ? palOf[j] : j;
+  }
+  // its pictures: to see (white outside), to pick up from (the photo outside), to COPY (nothing outside)
+  int w = photo.width, h = photo.height;
+  PImage see = createImage(w, h, ARGB), pick = createImage(w, h, ARGB), copy = createImage(w, h, ARGB);
+  int[] pix = new int[w * h];
+  photo.loadPixels();
+  see.loadPixels();
+  pick.loadPixels();
+  copy.loadPixels();
+  for (int i = 0; i < w * h; i++) {
+    int lv = zoneGrey[i];
+    pix[i] = lv < 0 ? -1 : tintPal[lv];
+    see.pixels[i] = lv < 0 ? 0xFFFFFFFF : 0xFF000000 | tint[lv];
+    pick.pixels[i] = lv < 0 ? photo.pixels[i] : 0xFF000000 | tint[lv];
+    copy.pixels[i] = lv < 0 ? 0 : 0xFF000000 | tint[lv];
+  }
+  see.updatePixels();
+  pick.updatePixels();
+  copy.updatePixels();
+  zoneTint[shade] = tint;
+  zoneTintPal[shade] = tintPal;
+  zoneTintPix[shade] = pix;
+  zoneTintView[shade] = see;
+  zoneTintPick[shade] = pick;
+  zoneTintCopy[shade] = copy;
+  zoneTintFor[shade] = key;
+  int kinds = 0;
+  for (int lv = 0; lv < ZONE_LEVELS; lv++) if (zoneLeft[lv]) kinds++;
+  println("zone in " + (shade == ZONE_PHOTO ? "the masses' colours" : "the palette's colours") + ": " + kinds + " levels, " + kinds + " colours");
+  return true;
+}
+
+// pick up from "zone (photo)" / "zone (palette)": the zone's colour at (x, y), the photo outside it
+color zoneTintAt(int shade, float x, float y) {
+  if (!zoneTintReady(shade)) return photoAt(x, y);
+  int lv = zoneLevelAt(x, y);
+  return lv < 0 ? photoAt(x, y) : 0xFF000000 | zoneTint[shade][lv];
+}
+
+// PICK ON THE ZONE: the palette colour the zone is at (x, y), or -1 (outside it, or not ready)
+int zoneTintPaletteAt(int shade, float x, float y) {
+  if (!zoneTintReady(shade)) { println("the zone in colours isn't ready"); return -1; }
+  return zoneTintPix[shade][pixelIndex(constrain(x, 0, photo.width - 1), constrain(y, 0, photo.height - 1))];
+}
+
+// Every frame, for IN AREA's strip on Zone Photo / Zone Palette: each palette colour's colour in the
+// zone (the masses' paint it goes with, for photo) and how much of the picture it covers there
+void updateZoneUse() {
+  int a = (int) v(panel.editing + "_inArea");
+  int shade = a == AREA_ZONE_PHOTO ? ZONE_PHOTO : a == AREA_ZONE_PALETTE ? ZONE_PALETTE : -1;
+  if (shade < 0 || !panel.applyOpen || !zoneTintReady(shade)) return;
+  String key = shade + " " + zoneTintFor[shade];
+  if (key.equals(zoneUseFor)) return;
+  zoneUseFor = key;
+  int[] pal = panel.paletteFinal();
+  int[] cols = pal.clone();
+  if (shade == ZONE_PHOTO && massShown != null && pal.length > 0) {
+    int[] paints = adjustedPalette(massShown.rgb), choice = paletteMassChoice(massShown, pal);
+    for (int m = 0; m < paints.length; m++) if (choice[m] >= 0 && choice[m] < cols.length) cols[choice[m]] = 0xFF000000 | paints[m];
+  }
+  float[] use = new float[pal.length];
+  int[] pix = zoneTintPix[shade];
+  for (int p : pix) if (p >= 0 && p < use.length) use[p]++;
+  for (int i = 0; i < use.length; i++) use[i] /= pix.length;
+  panel.zoneStripColours = cols;
+  panel.zoneUse = use;
+}
+String zoneUseFor = "";

@@ -9,9 +9,9 @@
 // The wave only moves while the painting is going (paused, it holds still).
 
 // what each tool's wave moves (in the TOOLS order - COPY, the last, has none), and the slider's limits for the panel
-String[] AUTO_TARGET = { "size", "size", "size", "length", "length", "length", "width", "sizeRange", "length" };
-float[][] AUTO_LIMITS = { { 4, 400 }, { 4, 400 }, { 2, 120 }, { 10, 800 }, { 50, 3000 }, { 10, 1000 }, { 0.3, 12 }, { 10, 300 }, { 10, 500 } };
-float[][] AUTO_DEFAULT = { { 30, 160 }, { 30, 160 }, { 8, 40 }, { 60, 300 }, { 200, 1000 }, { 100, 400 }, { 1, 5 }, { 30, 120 }, { 60, 200 } };
+String[] AUTO_TARGET = { "size", "size", "size", "length", "length", "length", "length", "sizeRange", "length" };
+float[][] AUTO_LIMITS = { { 4, 400 }, { 4, 400 }, { 2, 120 }, { 10, 3000 }, { 10, 3000 }, { 10, 3000 }, { 10, 3000 }, { 10, 300 }, { 10, 500 } };
+float[][] AUTO_DEFAULT = { { 30, 160 }, { 30, 160 }, { 8, 40 }, { 100, 600 }, { 100, 600 }, { 100, 600 }, { 100, 600 }, { 30, 120 }, { 60, 200 } };
 
 // (sized by AUTO_TARGET, not TOOLS: this tab's variables are made before the Marks tab's)
 float[] autoPhase = new float[AUTO_TARGET.length];   // how far along each tool's wave (in waves)

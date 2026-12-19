@@ -8,7 +8,10 @@
 //   Tris           the same, with the mesh's triangles (SETUP 4)
 //   Objects        ... with what the map maker's object finder found
 //   Face Parts     ... with the parts of the face (and the hair, the clothes ...) - the Picks tab
-//   Zone           the zone: where two maps' levels are in the ranges set in APPLY (the Zone tab), or everywhere else
+//   Zone           the zone: where two maps' levels are in the ranges set in the ZONE box (the Zone tab), or everywhere else
+//   Zone Photo     the places where the zone in the masses' colours (VIEW's "zone (photo)") is one
+//                  of the chosen colours - each of its colours goes with one of SETUP 5's (the Zone tab)
+//   Zone Palette   the same, with the zone in the palette's colours (VIEW's "zone (palette)")
 //   Tri Centers    (SPLATTER only) anywhere, but every drop in the middle of one of the mesh's triangles
 //   Vertices       (SPLATTER only) ... or on one of its corners. Nothing to choose, as All (Splatter tab)
 // The colours are SETUP 5's, chosen in the strip - click to turn each on or off - or with PICK ON
@@ -26,24 +29,38 @@
 //     same way.
 
 // IN AREA's choices, and what each is. -1: not chosen yet
-String[] inAreaNames = { "All", "Masses Color", "Mesh Color", "Masses", "Tris", "Objects", "Face Parts", "Zone", "Tri Centers", "Vertices" };
+String[] inAreaNames = { "All", "Masses Color", "Mesh Color", "Masses", "Tris", "Objects", "Face Parts", "Zone", "Tri Centers", "Vertices", "Zone Photo", "Zone Palette" };
 final int AREA_ALL = 0, AREA_MASS_COLOUR = 1, AREA_MESH_COLOUR = 2, AREA_MASSES = 3, AREA_TRIS = 4, AREA_OBJECTS = 5, AREA_PARTS = 6, AREA_ZONE = 7;
 final int AREA_TRI_CENTERS = 8, AREA_VERTICES = 9;       // (SPLATTER's own: where each drop goes, not a part of the picture)
+final int AREA_ZONE_PHOTO = 10, AREA_ZONE_PALETTE = 11;  // (after them, so older saves' choices stay the same)
+// the order they're shown in
+final int[] AREA_ORDER = { AREA_ALL, AREA_MASS_COLOUR, AREA_MESH_COLOUR, AREA_MASSES, AREA_TRIS, AREA_OBJECTS, AREA_PARTS, AREA_ZONE,
+  AREA_ZONE_PHOTO, AREA_ZONE_PALETTE, AREA_TRI_CENTERS, AREA_VERTICES };
+
+// whether IN AREA's choice a is one of SPLATTER's own - where each drop goes
+boolean areaSite(int a) {
+  return a == AREA_TRI_CENTERS || a == AREA_VERTICES;
+}
+
+// whether it's chosen by colours in the strip (or picked on the picture they're of)
+boolean areaByColour(int a) {
+  return a == AREA_MASS_COLOUR || a == AREA_MESH_COLOUR || a == AREA_ZONE_PHOTO || a == AREA_ZONE_PALETTE;
+}
 
 // whether IN AREA's choice a is a part of the picture
 boolean areaIsPart(int a) {
-  return a > AREA_ALL && a < AREA_TRI_CENTERS;
+  return a > AREA_ALL && !areaSite(a);
 }
 
 // whether tool n's IN AREA step is done
 boolean areaChosen(String n) {
   int a = (int) v(n + "_inArea");
   if (patchKind(a) >= 0) return patchCount[patchKind(a)] > 0;
-  if (a == AREA_MASS_COLOUR || a == AREA_MESH_COLOUR) {
+  if (areaByColour(a)) {
     for (boolean b : panel.areaPick) if (b) return true;
     return false;
   }
-  return a == AREA_ALL || a == AREA_ZONE || a >= AREA_TRI_CENTERS;
+  return a == AREA_ALL || a == AREA_ZONE || areaSite(a);
 }
 
 // where the tool now in use may paint: 0 anywhere, 1 only in the area, 2 only outside it
@@ -93,6 +110,19 @@ boolean makeArea() {
       w = photo.width;
       h = photo.height;
       key = zoneFor;
+    }
+  } else if (kind == AREA_ZONE_PHOTO || kind == AREA_ZONE_PALETTE) {
+    int shade = kind == AREA_ZONE_PHOTO ? ZONE_PHOTO : ZONE_PALETTE;
+    picks = panel.areaPick;
+    boolean any = false;
+    for (boolean b : picks) any |= b;
+    if (!any) why = "no colours chosen";
+    else if (!zoneTintReady(shade)) why = "the zone in colours isn't ready";
+    else {
+      of = zoneTintPix[shade];
+      w = photo.width;
+      h = photo.height;
+      key = zoneTintFor[shade] + " " + java.util.Arrays.toString(picks);
     }
   } else if (k >= 0) {
     Patches p = patches[k];

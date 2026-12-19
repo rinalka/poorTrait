@@ -20,8 +20,10 @@ int mapSize = 0;                   // the map maker keeps a new photo this big (
 float mapScale = 0.25;             // ... and makes its maps this share of that
 volatile String mapStatus = "";    // what the map maker is doing, for the status line
 volatile boolean mapMaking = false;
-String[] mapNames = { "none", "importance", "curvature", "depth", "light", "photo lightness", "saturation" };
-String[] mapFiles = { null, "importance.png", "curvature.png", "depth.png", "light_shaded.png", "light_photo.png", null };
+// ("zone" is the ZONE box's, in its greys - the Zone tab)
+String[] mapNames = { "none", "importance", "curvature", "depth", "light", "photo lightness", "saturation", "zone" };
+String[] mapFiles = { null, "importance.png", "curvature.png", "depth.png", "light_shaded.png", "light_photo.png", null, null };
+final int MAP_ZONE = 7;
 PImage[] maps = new PImage[mapNames.length];
 PImage photo, normalImg;
 
@@ -157,6 +159,7 @@ int pixelIndex(float x, float y) {
 
 // map number m (see mapNames) at (x, y) on the photo, 0 .. 1
 float mapAt(int m, float x, float y) {
+  if (m == MAP_ZONE) return zoneValue(x, y);
   if (m == 6) {                     // saturation, worked out from the photo
     int c = photo.pixels[pixelIndex(x, y)];
     int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;

@@ -6,6 +6,7 @@
 
 final int ONE = 0, START_END = 1, TWO = 2, CHUNK = 3, COPY = 4, EXP_CHUNK = 5, EXP_TWO = 6;   // the panel's "carry" choices
 final int PICK_MESH = 6;     // "pick up from: mesh" (the Mesh tab)
+final int PICK_ZONE_PHOTO = 8, PICK_ZONE_PALETTE = 9;   // "pick up from: zone (photo) / (palette)" - the zone in colours (the Zone tab)
 final int PICK_RANDOM = 4;   // "pick up from: random" - each mark an accent colour (COLOUR's accent ranges)
 HashMap<String, Integer> gridAt = new HashMap<String, Integer>();   // how far each tool's grid start has got
 
@@ -19,8 +20,9 @@ void restartGrid() {
 // The tools (the panel's column 2), in the order they paint. Each has its own settings - its
 // shape in its box, and its MOVEMENT, COLOUR and APPLY - named with the tool's name in front:
 // "knife_size", "splat_drops" ... `tool` is the one painting now, and t("size") reads its setting.
-String[] TOOLS = { "brush", "knife", "splat", "line", "pencil", "flow", "outline", "sponge", "scrape", "copy" };
-String[] toolTitles = { "BRUSH", "PALETTE KNIFE", "SPLATTER", "LINES", "PENCIL", "FLOW", "OUTLINE", "SPONGE", "SCRAPE", "COPY" };
+// (LINES is four of them, its slots A - D, any of them on at once: the Lines tab)
+String[] TOOLS = { "brush", "knife", "splat", "lineA", "lineB", "lineC", "lineD", "sponge", "scrape", "copy" };
+String[] toolTitles = { "BRUSH", "PALETTE KNIFE", "SPLATTER", "LINE A", "LINE B", "LINE C", "LINE D", "SPONGE", "SCRAPE", "COPY" };
 // the first PAINT_TOOLS of them put paint on. SCRAPE takes it off, and COPY (first on the panel) isn't
 // a mark maker at all: it lays a map on a layer when its button's pressed (the Copy tab)
 final int PAINT_TOOLS = 8, T_SCRAPE = 8, T_COPY = 9;
@@ -165,6 +167,10 @@ Paint newPaint(float alpha) {
       PImage m = paletteMatchedMesh();
       p.tex = m != null ? m : meshImg != null ? meshImg : photo;
     }
+    if (p.pickup == PICK_ZONE_PHOTO || p.pickup == PICK_ZONE_PALETTE) {
+      int shade = p.pickup == PICK_ZONE_PHOTO ? ZONE_PHOTO : ZONE_PALETTE;
+      p.tex = zoneTintReady(shade) ? zoneTintPick[shade] : photo;
+    }
     if (p.carry == EXP_CHUNK) p.tex = expandedTex(p.tex, fromCanvas);     // (the Zone tab)
   }
   return p;
@@ -204,6 +210,8 @@ class Paint {
     if (pickup == PICK_PALETTE) return paletteAt(x, y);
     if (pickup == PICK_MESH) return meshAt(x, y);
     if (pickup == PICK_MESH_PALETTE) return meshPaletteAt(x, y);
+    if (pickup == PICK_ZONE_PHOTO) return zoneTintAt(ZONE_PHOTO, x, y);
+    if (pickup == PICK_ZONE_PALETTE) return zoneTintAt(ZONE_PALETTE, x, y);
     return photoAt(x, y);
   }
 
