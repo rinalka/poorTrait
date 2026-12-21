@@ -74,6 +74,7 @@ boolean areaAllows() {
 }
 
 boolean[] areaIn;              // at the masses' size: whether each pixel is in the area
+int[] areaKey;                 // ... and what it is there (its colour, mass, triangle ...: FILL's pieces, the Fill tab)
 int areaW, areaH;
 PImage areaInMask, areaOutMask;  // photo-sized: solid in the area / solid outside it
 PGraphics areaSnap;            // the layer as it was before the tool painted (for clipping)
@@ -168,12 +169,14 @@ boolean makeArea() {
   areaW = w;
   areaH = h;
   areaIn = new boolean[w * h];
+  areaKey = new int[w * h];
   PImage in = createImage(w, h, ARGB), out = createImage(w, h, ARGB);
   in.loadPixels();
   out.loadPixels();
   int n = 0;
   for (int i = 0; i < areaIn.length; i++) {
     int c = through == null ? of[i] : through[of[i]];
+    areaKey[i] = c;
     areaIn[i] = c >= 0 && c < picks.length && picks[c];
     in.pixels[i] = areaIn[i] ? 0xFFFFFFFF : 0;
     out.pixels[i] = areaIn[i] ? 0 : 0xFFFFFFFF;

@@ -17,8 +17,7 @@
 // (For a line field which way round a swirl turns makes no difference - only how it winds does: its
 // "spiral", from -1, winding one way, through 0, circles, to 1, winding the other.)
 //
-// The swirls and guides are kept as shares of the photo's width, so they stay put on the picture, and
-// SAVE writes them in the .json ("field") - LOAD SETTINGS and scripts put them back.
+// The swirls and guides are kept as shares of the photo's width, so they stay put on the picture.
 //
 // The field is made on a coarse grid (the longest side 512 cells, 256 while a swirl or guide is being
 // dragged), and made again whenever a piece or one of the box's sliders changes.
@@ -474,60 +473,4 @@ String fieldStatus() {
   return fieldSwirls.size() + " swirls, " + fieldGuides.size() + " guides" + (panel.fieldOpen ? "   (on the picture: "
     + (v("field_mouse") < 0.5 ? "drag out swirls, right-click one to take it away)" : "drag to draw, right-click to take one away)")
     : "   -  MOVEMENT's \"the field\" follows it");
-}
-
-
-// ---------------------------------------------------------------- saving it
-
-JSONObject fieldJSON() {
-  JSONObject j = new JSONObject();
-  JSONArray sw = new JSONArray();
-  for (FieldSwirl s : fieldSwirls) {
-    JSONArray a = new JSONArray();
-    a.append(s.x);
-    a.append(s.y);
-    a.append(s.r);
-    a.append(s.spiral);
-    sw.append(a);
-  }
-  j.setJSONArray("swirls", sw);
-  JSONArray gl = new JSONArray();
-  for (float[] g : fieldGuides) {
-    JSONArray a = new JSONArray();
-    for (float f : g) a.append(f);
-    gl.append(a);
-  }
-  j.setJSONArray("guides", gl);
-  return j;
-}
-
-// a saved field's swirls and guides ({ "swirls": [[x, y, r, spiral] ...], "guides": [[x0, y0, x1, y1 ...] ...] },
-// all as shares of the photo's width) in place of these
-void fieldFromJSON(JSONObject j) {
-  ArrayList<FieldSwirl> sl = new ArrayList<FieldSwirl>();
-  if (j.hasKey("swirls")) {
-    JSONArray sw = j.getJSONArray("swirls");
-    for (int i = 0; i < sw.size(); i++) {
-      JSONArray a = sw.getJSONArray(i);
-      FieldSwirl s = new FieldSwirl();
-      s.x = a.getFloat(0);
-      s.y = a.getFloat(1);
-      s.r = a.getFloat(2);
-      s.spiral = a.size() > 3 ? a.getFloat(3) : 0;
-      sl.add(s);
-    }
-  }
-  ArrayList<float[]> gl = new ArrayList<float[]>();
-  if (j.hasKey("guides")) {
-    JSONArray g = j.getJSONArray("guides");
-    for (int i = 0; i < g.size(); i++) {
-      JSONArray a = g.getJSONArray(i);
-      float[] f = new float[a.size()];
-      for (int k = 0; k < f.length; k++) f[k] = a.getFloat(k);
-      if (f.length >= 4) gl.add(f);
-    }
-  }
-  fieldSwirls = sl;
-  fieldGuides = gl;
-  fieldVersion++;
 }

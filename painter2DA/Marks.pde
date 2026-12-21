@@ -10,21 +10,22 @@ final int PICK_ZONE_PHOTO = 8, PICK_ZONE_PALETTE = 9;   // "pick up from: zone (
 final int PICK_RANDOM = 4;   // "pick up from: random" - each mark an accent colour (COLOUR's accent ranges)
 HashMap<String, Integer> gridAt = new HashMap<String, Integer>();   // how far each tool's grid start has got
 
+boolean gridOver = false;    // the tool painting asked its grid for a spot this frame and there were none left
+
 // the grid starts (MOVEMENT's "start at: grid") back at the top left, for another pass
 void restartGrid() {
   gridAt.clear();
-  restartTris();       // (and the knife's one per triangle - the Knife tab)
-  restartBlobs();      // (and the splatter's fill a blob - the Blobs tab)
+  restartFill();       // (and FILL's pieces - the Fill tab)
 }
 
 // The tools (the panel's column 2), in the order they paint. Each has its own settings - its
 // shape in its box, and its MOVEMENT, COLOUR and APPLY - named with the tool's name in front:
 // "knife_size", "splat_drops" ... `tool` is the one painting now, and t("size") reads its setting.
-String[] TOOLS = { "brush", "knife", "splat", "line", "pencil", "flow", "outline", "sponge", "scrape", "copy" };
-String[] toolTitles = { "BRUSH", "PALETTE KNIFE", "SPLATTER", "LINES", "PENCIL", "FLOW", "OUTLINE", "SPONGE", "SCRAPE", "COPY" };
+String[] TOOLS = { "brush", "knife", "splat", "line", "pencil", "flow", "outline", "sponge", "fill", "scrape", "copy" };
+String[] toolTitles = { "BRUSH", "PALETTE KNIFE", "SPLATTER", "LINES", "PENCIL", "FLOW", "OUTLINE", "SPONGE", "FILL", "SCRAPE", "COPY" };
 // the first PAINT_TOOLS of them put paint on. SCRAPE takes it off, and COPY (first on the panel) isn't
 // a mark maker at all: it lays a map on a layer when its button's pressed (the Copy tab)
-final int PAINT_TOOLS = 8, T_SCRAPE = 8, T_COPY = 9;
+final int PAINT_TOOLS = 9, T_SCRAPE = 9, T_COPY = 10;
 String tool = "brush";
 
 float t(String name) {
@@ -32,11 +33,6 @@ float t(String name) {
 }
 
 void paintMark(PGraphics g) {
-  // the knife's "one per triangle": its own place and size (the Knife tab)
-  if (tool.equals("knife") && t("perTri") > 0.5) {
-    if (paintTriKnife(g)) markCount++;
-    return;
-  }
   float[] s = startPoint();
   if (s == null) return;
   float x = s[0], y = s[1];
@@ -96,6 +92,7 @@ float[] startPointAnywhere() {
     if (i >= cols * rows) {
       if (i == cols * rows) println(tool + ": the grid is done - RUN or CARRY ON starts it again");
       gridAt.put(tool, cols * rows + 1);
+      gridOver = true;
       return null;
     }
     gridAt.put(tool, i + 1);

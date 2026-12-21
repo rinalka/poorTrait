@@ -20,7 +20,6 @@
 
 final int PICK_BLOBS = 0, PICK_TRIS = 1, PICK_OBJECTS = 2, PICK_PARTS = 3, PICK_KINDS = 4;   // the lots of picks
 String[] patchWord = { "blob", "tri", "object", "part" }, patchWhere = { "masses", "mesh", "photo", "photo" };
-String[] patchKey = { "areaBlobs", "areaTris", "areaObjects", "areaParts" };     // ... in saved settings
 int[] patchView = { VIEW_MASSES, VIEW_MESH, VIEW_PHOTO, VIEW_PHOTO };            // ... and what they're picked on
 // parts.png's numbers (the map maker's PART_NAMES; left and right are the sitter's)
 String[] partNames = { "background", "skin", "nose", "glasses", "left eye", "right eye", "left brow", "right brow",
@@ -51,10 +50,6 @@ Patches[] patches = new Patches[PICK_KINDS];              // null until they're 
 boolean[][] patchPicked = new boolean[PICK_KINDS][];      // replaced whole, never changed in place
 volatile int[] patchCount = new int[PICK_KINDS];          // how many are picked, and their share of the picture
 volatile float[] patchShare = new float[PICK_KINDS];
-float[][] patchesToPick = new float[PICK_KINDS][];        // loaded settings' picks, waiting for the pieces: x, y, ... (0 .. 1)
-volatile boolean patchesWaiting = false;
-String patchesToPickFace = "";
-int patchesToPickFrame = 0;
 String patchMapsFor = "";          // the picture the objects and face parts were read for
 
 // every frame: the pieces as they are now. Other pieces, and the picks go
@@ -67,17 +62,6 @@ void updatePatches() {
     patchMapsFor = faceName;
     readPatches(PICK_OBJECTS, "objects.png");
     readPatches(PICK_PARTS, "parts.png");
-  }
-  // loaded picks, once everything loaded with them has had time to take (and been made again)
-  if (!patchesWaiting || frameCount < patchesToPickFrame + 5 || massesPending()) return;
-  patchesWaiting = false;
-  if (!faceName.equals(patchesToPickFace)) return;
-  for (int k = 0; k < PICK_KINDS; k++) {
-    float[] pts = patchesToPick[k];
-    if (pts == null || patches[k] == null) continue;
-    boolean[] p = new boolean[patches[k].n];
-    for (int i = 0; i + 1 < pts.length; i += 2) p[patches[k].at(pts[i] * photo.width, pts[i + 1] * photo.height)] = true;
-    setPicked(k, p);
   }
 }
 
@@ -200,40 +184,6 @@ void drawPatchPicks() {
     patchOverlay.updatePixels();
   }
   image(patchOverlay, 0, 0, width, height);
-}
-
-// ---------------------------------------------------------------- saving
-
-// a spot in each patch picked: x, y, ... as shares of the picture
-JSONArray picksJSON(int k) {
-  JSONArray a = new JSONArray();
-  Patches p = patches[k];
-  boolean[] on = patchPicked[k];
-  if (p == null || on == null) return a;
-  // the middle one of its pixels, in reading order: well inside it, most likely
-  int[] seen = new int[p.n];
-  for (int i = 0; i < p.of.length; i++) {
-    int q = p.of[i];
-    if (!on[q] || seen[q]++ != p.size[q] / 2) continue;
-    a.append((i % p.w + 0.5) / p.w);
-    a.append((i / p.w + 0.5) / p.h);
-  }
-  return a;
-}
-
-// picks loaded with a picture's settings
-void loadPicks(JSONObject j) {
-  patchesToPickFace = j.getString("face", faceName);
-  patchesToPickFrame = frameCount;
-  for (int k = 0; k < PICK_KINDS; k++) {
-    patchesToPick[k] = null;
-    if (!j.hasKey(patchKey[k])) continue;
-    JSONArray a = j.getJSONArray(patchKey[k]);
-    float[] p = new float[a.size()];
-    for (int i = 0; i < p.length; i++) p[i] = a.getFloat(i);
-    patchesToPick[k] = p;
-  }
-  patchesWaiting = true;
 }
 
 // ---------------------------------------------------------------- for the panel

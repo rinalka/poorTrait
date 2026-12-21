@@ -45,14 +45,10 @@ void paintSplatters(PGraphics g) {
   if (t("kDots") > 0.5) splatKinds.append(1);
   if (t("kDashes") > 0.5) splatKinds.append(2);
   if (t("kTris") > 0.5) splatKinds.append(3);
-  boolean blobs = t("blob") > 0.5;          // "fill a blob" (the Blobs tab): no drops
-  if (splatKinds.size() == 0 && !blobs) return;
+  if (splatKinds.size() == 0) return;
   // clusters per frame can be a fraction: 0.3 means a cluster on about 3 frames in 10
   int n = countFor(t("rate"));
-  for (int i = 0; i < n; i++) {
-    if (blobs) blobSplat(g);
-    else splatter(g);
-  }
+  for (int i = 0; i < n; i++) splatter(g);
 }
 
 Paint splatPaint;                  // the cluster's paint: its carry, and its colours or picture

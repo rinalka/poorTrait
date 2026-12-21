@@ -13,18 +13,16 @@
 // pick a different picture. The painting itself is always the photo's size, so a saved painting
 // lines up with the maps.
 //
-// Keys in this window: space = pause, n = one step (while paused), c = clear, s = save,
+// Keys in this window: space = pause, c = clear, s = save,
 //                      Tab = the control panel to the front (Tab there brings this window back)
 //
 // The painting is seven see-through layers on white (the Layers tab), combined into one picture
 // every frame.
 //
 // SAVE writes the painting, each layer, the paint's height (impasto),
-// SETUP 5's palette (and the masses in its colours, if they're on), and a .json of every setting
-// on the panel, into a folder of its own in the saved folder: the picture's name and the next
+// SETUP 5's palette (and the masses in its colours, if they're on), into a folder of its own in the saved folder: the picture's name and the next
 // free letter (PXL_1234-A, PXL_1234-B, ... after Z, AA, AB ...), each file named the same way - and
 // a copy of the painting in saved/Finals, with every save's.
-// LOAD SETTINGS puts a saved .json's settings back on the panel.
 
 // ---- settings ----
 float windowScale = 1.5;     // the output window is the photo's size times this - or less, to fit the screen
@@ -36,7 +34,6 @@ HashMap<String, Float> params = new HashMap<String, Float>();   // the panel's v
 java.util.concurrent.ConcurrentLinkedQueue<String> commands = new java.util.concurrent.ConcurrentLinkedQueue<String>();
 boolean saveWanted = false;
 boolean runWaiting = false;  // RUN was pressed, but the masses aren't made yet
-boolean stepWanted = false;  // STEP was pressed: paint one step while paused
 float paceOwed = 0;          // painting speed: how many steps are due (see paceDue)
 int paceLast = 0;
 
@@ -47,6 +44,8 @@ PGraphics canvas;            // the painting as you see it: the layers combined 
 int[] canvasPix;             // the canvas's colours at the start of this frame (for wet paint)
 PImage canvasSnap;           // the same as a picture (for chunk and copy from the canvas)
 volatile boolean isRunning = false, isPaused = false;
+volatile boolean passFinished = false;       // paused by itself: the tool had finished (passOver)
+int finishedAt = 0;          // ... and when (millis)
 volatile int markCount = 0;
 volatile float outputFps = 0;
 int runSeed = 0;
@@ -103,7 +102,6 @@ void draw() {
   ArrayList<String> todo = new ArrayList<String>();
   String c;
   while ((c = commands.poll()) != null) todo.add(c);
-  autoStep();                // a script painting instead of the panel (the Auto tab) - only if one's given
   params = panel.snapshot();
   applyAutomation();         // AUTOMATION's waves over the tools' sizes (the Automation tab)
   for (String t : todo) handle(t);
@@ -122,8 +120,6 @@ void draw() {
   }
 
   if (isRunning && !isPaused && paceDue()) paintFrame();
-  else if (stepWanted && isRunning && isPaused && !mapShowing()) paintFrame();
-  stepWanted = false;
 
   if (panel.setupComplete()) layersReady();     // from then on the window shows them, white to start with
   lookForPaint();            // (for VIEW's list)
@@ -193,14 +189,14 @@ void handle(String c) {
   }
   else if (c.equals("stop")) { isRunning = false; isPaused = false; runWaiting = false; }
   else if (c.equals("pause")) {
-    if (isRunning && !(isPaused && mapShowing())) {
+    // (a PAUSE pressed just as it paused by itself isn't a CARRY ON)
+    boolean late = isPaused && passFinished && millis() - finishedAt < 400;
+    if (isRunning && !(isPaused && mapShowing()) && !late) {
       isPaused = !isPaused;
-      if (!isPaused) restartGrid();      // CARRY ON: the grid starts another pass at the top left
+      if (!isPaused) startPass();
     }
   }
-  else if (c.equals("step")) stepWanted = true;
   else if (c.equals("save")) saveWanted = true;
-  else if (c.equals("load")) selectInput("Choose a settings file (.json)", "settingsChosen", new java.io.File(sketchPath("saved") + "/x.json"));
   else if (c.startsWith("clearPicks")) clearPicks(int(c.substring(11)));
   else if (c.equals("copyMap")) copyNow();
   else if (c.equals("field")) buildField(normalImg, (int) v("smoothing"));
@@ -239,6 +235,7 @@ void startRun() {
   if (painted) clearCanvas();
   else resetTools();           // the layers are as they were: what's been copied on them stays
   isPaused = false;
+  passFinished = false;
   isRunning = true;
   println("run: " + faceName + ", seed " + runSeed);
 }
@@ -269,6 +266,30 @@ void resetTools() {
   markCount = 0;
   restartGrid();
   resetCreases();
+}
+
+// CARRY ON: the grid starts another pass at the top left and FILL's pieces go round again - and the
+// outline and the creases, if they'd got to the end
+void startPass() {
+  passFinished = false;
+  restartGrid();
+  if (outlinePass >= (int) v("outline_passes")) outlineRestart = true;
+  if (creaseX != null && creaseLeft == 0) resetCreases();
+}
+
+// whether the tool now in use, which has just painted, has nothing left to do till CARRY ON: the grid
+// has been all the way (and the lines still being drawn are done), every piece is filled, the outline
+// is drawn or the creases are. The other ways to start go on for ever
+boolean passOver() {
+  if (tool.equals("fill")) return fillPieces != null && fillOrder.size() > 0 && fillNext > fillOrder.size();
+  if (tool.equals("outline")) {
+    return outlineX != null && outlineX.length >= 2 && t("loop") < 0.5 && outlinePass >= (int) t("passes");
+  }
+  if (tool.equals("line") && t("kind") == 1 && creaseX != null && creaseX.length > 0 && creaseLeft == 0) return true;
+  if (!gridOver) return false;
+  if (tool.equals("pencil")) return pencils.isEmpty();
+  if (tool.equals("flow")) return flows.isEmpty();
+  return true;
 }
 
 // whether tool number i is switched on
@@ -305,12 +326,15 @@ void paintFrame() {
   // (A tool whose layer hasn't been picked yet - its layer is -1 - doesn't paint, nor one whose IN
   // AREA hasn't been chosen.)
   // A tool with a thickness also adds what it painted to its layer's height (the Impasto tab)
+  int on = 0, over = 0;                     // the tools that are on, and those that have finished
+  for (int i = 0; i < TOOLS.length; i++) if (toolOn(i)) on++;
   for (int L = 0; L < LAYERS; L++) {
     for (int i = 0; i < PAINT_TOOLS; i++) {
       if (!toolOn(i) || (int) v(TOOLS[i] + "_layer") != L) continue;
       useTool(i);
       if (!areaAllows()) continue;            // IN AREA not chosen yet (the Area tab)
       painted = true;
+      gridOver = false;
       PGraphics g = layers[L];
       float thick = t("thickness");
       boolean shapes = thick > 0 && shaped(i);      // (the Impasto tab)
@@ -329,6 +353,7 @@ void paintFrame() {
       else if (TOOLS[i].equals("pencil")) paintPencils(g);
       else if (TOOLS[i].equals("flow")) paintFlows(g);
       else if (TOOLS[i].equals("outline")) paintOutline(g);
+      else if (TOOLS[i].equals("fill")) paintFills(g);
       else paintSponges(g);
       g.blendMode(BLEND);
       g.endDraw();
@@ -336,10 +361,20 @@ void paintFrame() {
       if (shapes) addShapes(L, thick);
       else if (thick > 0) addHeight(L, thick);
       if (layerEmpty[L]) layerChanged[L] = true;
+      if (passOver()) over++;
     }
   }
   useTool(T_SCRAPE);
+  gridOver = false;
   paintScrapes();
+  if (gridOver) over++;
+  // nothing left to paint: PAUSE by itself, ready for CARRY ON
+  if (on > 0 && over == on) {
+    finishedAt = millis();
+    passFinished = true;
+    isPaused = true;
+    println("finished - paused");
+  }
 }
 
 // RUN's painting speed: whether to paint a step this frame. At full speed every frame paints;
@@ -430,7 +465,7 @@ void draw2D() {
 }
 
 
-// ---------------------------------------------------------------- saving and loading
+// ---------------------------------------------------------------- saving
 
 // the painting (photo size), its parts, and every setting on the panel
 void saveAll() {
@@ -445,14 +480,7 @@ void saveAll() {
   PImage pal = palettePicture();
   if (pal != null) pal.save(base + "-palette.png");
   if (paletteMassesImg != null) paletteMassesImg.save(base + "-masses-palette.png");
-  JSONObject j = panel.settingsJSON();
-  j.setString("layerOrder", join(str(layerOrder), " "));
-  j.setInt("seed", runSeed);
-  j.setFloat("textureSeed", textureSeed);
-  j.setInt("marks", markCount);
-  j.setString("savedAt", nf(year(), 4) + "-" + nf(month(), 2) + "-" + nf(day(), 2) + " " + nf(hour(), 2) + ":" + nf(minute(), 2) + ":" + nf(second(), 2));
-  saveJSONObject(j, base + ".json");
-  println("saved to " + new java.io.File(base).getParent() + "  (the painting, each layer, the height, the palette, .json)");
+  println("saved to " + new java.io.File(base).getParent() + "  (the painting, each layer, the height, the palette)");
 }
 
 // SAVE's folder: the picture's name and the next letter not used yet - made, and returned with
@@ -487,18 +515,6 @@ String saveLetters(int n) {
   return s;
 }
 
-void settingsChosen(java.io.File f) {
-  if (f == null) return;
-  JSONObject j = loadJSONObject(f.getAbsolutePath());
-  panel.applySettings(j, !isRunning);
-  if (j.hasKey("textureSeed")) textureSeed = j.getFloat("textureSeed");
-  if (j.hasKey("layerOrder")) {
-    int[] o = int(split(j.getString("layerOrder"), ' '));
-    if (o.length == LAYERS) layerOrder = o;
-  }
-  println("settings from " + f.getName() + (isRunning ? " (SETUP left as it is while running)" : ""));
-}
-
 
 // ---------------------------------------------------------------- mouse and keys
 
@@ -506,6 +522,7 @@ void settingsChosen(java.io.File f) {
 // palette colour of the mass under it on or off - one of IN AREA's - and isn't a "start at: mouse" mark. (For IN AREA's Masses, Tris, Objects and Face Parts,
 // it picks those, and dragging goes on picking - the Picks tab)
 boolean pickClick = false;
+int lastPickAt = -1000, lastPickX, lastPickY;    // the last click there, to tell a double-click
 
 void mousePressed() {
   // (for finding a fault - take out once "start at: mouse" works) what the painter is doing
@@ -524,6 +541,12 @@ void mousePressed() {
     return;
   }
   if (panel.picking == panel.PICK_NONE) return;
+  // the second click of a double-click, on the same spot: ignored - it would take out what the first put in
+  boolean again = millis() - lastPickAt < 400 && dist(mouseX, mouseY, lastPickX, lastPickY) < 6;
+  lastPickAt = millis();
+  lastPickX = mouseX;
+  lastPickY = mouseY;
+  if (again) return;
   pickClick = true;
   int kind = pickingPatches();
   if (kind >= 0) {
@@ -559,6 +582,5 @@ void mouseReleased() {
 void keyPressed() {
   if (key == TAB) panel.toFront();
   else if (key == ' ') command("pause");
-  else if (key == 'n') command("step");
   else if (key == 's') command("save");
 }
