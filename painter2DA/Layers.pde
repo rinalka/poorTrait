@@ -28,6 +28,8 @@ final int LAYERS = 7;
 final int LAYER_A = 5, LAYER_B = 6;
 String[] LAYER_NAMES = { "1", "2", "3", "4", "5", "A", "B" };
 PGraphics[] layers = new PGraphics[LAYERS];
+// the tool that last painted on each layer, for its box's title line (-1: none since it was cleared)
+volatile int[] layerTool = { -1, -1, -1, -1, -1, -1, -1 };
 String[] layerBlendNames = { "normal", "multiply", "screen", "add", "lightest" };
 // the stack, bottom first: which layer is in each place. VIEW's LAYERS list moves them up and
 // down; a layer keeps its paint, its settings and the tools that paint on it wherever it goes
@@ -79,6 +81,7 @@ void clearLayer(int i) {
   clearHeight(i);
   layerEmpty[i] = true;
   layerChanged[i] = false;
+  layerTool[i] = -1;
 }
 
 // MERGE (the panel's box under RECOLOUR): the first layer's paint put into the second, and the first
@@ -130,6 +133,7 @@ void mergeLayers(int from, int into) {
   h.endPGL();
   h.noTint();
   h.endDraw();
+  if (layerTool[into] < 0) layerTool[into] = layerTool[from];
   clearLayer(from);
   layerChanged[into] = true;
   mergeStatus = LAYER_NAMES[from] + " merged into " + LAYER_NAMES[into] + ", " + LAYER_NAMES[from] + " is empty";

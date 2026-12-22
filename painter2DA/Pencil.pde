@@ -15,19 +15,39 @@
 //                     turning towards it - swirls that follow the map's light and dark
 //   wander            postContemp's random walk: a new direction to turn towards every so often,
 //                     and pulled along the form as much as MOVEMENT's "follow the form" says
+//   trace the area's  as "trace the edges", but round the edges of IN AREA's part of the picture (the
+//   edges             objects, masses ... picked) instead of a map's. Each line starts somewhere on
+//                     those edges that hasn't been drawn yet, so every piece picked gets drawn
+//                     round; once they've all been gone round once (and the last lines are done)
+//                     the pass is over and it pauses - CARRY ON goes round again. (With IN AREA's
+//                     All there are no such edges: it traces the map's)
 //
 // The line is thin and grainy: how much colour it leaves is broken up by a paper grain that stays
 // put, so lines going over the same place catch the same grain, and it changes with pressure as
-// the hand presses harder and lighter. Each line is one colour, picked where it starts (COLOUR).
+// the hand presses harder and lighter. Each line is one colour, picked where it starts (COLOUR) - or
+// COLOUR's "one colour".
 // "Hatching" adds groups of short parallel strokes in the dark parts.
 
 ArrayList<Pencil> pencils = new ArrayList<Pencil>();
 float[] pencilMap;                 // the chosen map, blurred so the pencils steer smoothly
 String pencilMapFor = "";          // which picture and map pencilMap was made from
 final float PENCIL_STEP = 2;       // pixels a pencil moves at a time
+color pencilInk;                   // COLOUR's "one colour", read once a frame
+boolean pencilOnArea;              // tracing the area's edges this frame (they're in pencilArea)
+float[] pencilArea;                // the area, 1 in it and 0 out, blurred the same way
+String pencilAreaFor = "";
+IntList pencilEdge;                // the area's edge: its pixels (in the area's own size) next to one outside
+String pencilEdgeFor = "";
+int[] pencilEdgeSlot;              // for each of the area's pixels, which of pencilEdge it is (-1: not one)
+boolean[] pencilEdgeDone;          // which of them a line has gone past this round
+IntList pencilEdgeTodo;            // those that may not have been yet (the done ones are taken out as they're met)
+int pencilEdgeLeft;                // how many haven't
 
 void paintPencils(PGraphics g) {
+  pencilInk = panel.colour("pencil_ink");
+  pencilOnArea = t("kind") == 3 && areaWay() > 0 && areaReady() && areaIn != null;
   smoothPencilMap();
+  if (pencilOnArea) findPencilEdge();
   // finished lines go round again, or make way for new ones
   for (int i = pencils.size() - 1; i >= 0; i--) {
     Pencil p = pencils.get(i);
@@ -55,9 +75,10 @@ void paintPencils(PGraphics g) {
 
 // a new pencil going down, or null if there's nowhere for it this time
 Pencil newPencil() {
+  int kind = (int) t("kind");
+  if (pencilOnArea && t("startAt") != 3) return newEdgePencil();
   float[] s = startPoint();
   if (s == null) return null;
-  int kind = (int) t("kind");
   if (kind == 0 && t("startAt") != 3) {
     // tracing: it has to start on an edge - try spots until one is
     for (int k = 0; k < 40 && !onEdge(s[0], s[1]); k++) {
@@ -67,7 +88,7 @@ Pencil newPencil() {
     if (!onEdge(s[0], s[1])) return null;
   }
   Pencil p = new Pencil(s[0], s[1], 0);
-  if (kind == 0) {
+  if (kind == 0 || kind == 3) {
     float[] gr = pencilSlope(p.x, p.y);
     p.heading = atan2(gr[0], -gr[1]) + (random(1) < 0.5 ? PI : 0);   // along the edge, either way
   } else if (kind == 1) p.heading = flowAngle(p.x, p.y);
@@ -77,9 +98,90 @@ Pencil newPencil() {
   return p;
 }
 
+// tracing the area's edges: a line starting at a spot on them that hasn't been drawn yet this
+// round (null once they all have)
+Pencil newEdgePencil() {
+  if (pencilEdge == null || pencilEdgeTodo == null) return null;
+  int slot = -1;
+  while (pencilEdgeTodo.size() > 0) {
+    int r = (int) random(pencilEdgeTodo.size());
+    int s = pencilEdgeTodo.get(r);
+    if (!pencilEdgeDone[s]) { slot = s; break; }
+    pencilEdgeTodo.set(r, pencilEdgeTodo.get(pencilEdgeTodo.size() - 1));      // (done: out of the list)
+    pencilEdgeTodo.remove(pencilEdgeTodo.size() - 1);
+  }
+  if (slot < 0) return null;
+  int e = pencilEdge.get(slot);
+  float x = (e % areaW + random(1)) * photo.width / areaW, y = (e / areaW + random(1)) * photo.height / areaH;
+  markPencilEdge(x, y);
+  Pencil p = new Pencil(x, y, 0);
+  float[] gr = pencilSlope(x, y);
+  p.heading = atan2(gr[0], -gr[1]) + (random(1) < 0.5 ? PI : 0);   // along the edge, either way
+  p.firstHeading = p.wanderTo = p.heading;
+  p.passesLeft = (int) t("passes") - 1;
+  return p;
+}
+
+// the area's edge pixels: in the area, with a neighbour that isn't (made again when the area changes)
+void findPencilEdge() {
+  if (areaFor.equals(pencilEdgeFor) && pencilEdge != null) return;
+  IntList e = new IntList();
+  int w = areaW, h = areaH;
+  for (int j = 0; j < h; j++) {
+    for (int i = 0; i < w; i++) {
+      int k = i + j * w;
+      if (!areaIn[k]) continue;
+      if (i == 0 || j == 0 || i == w - 1 || j == h - 1) continue;      // (the picture's own edge isn't one)
+      if (!areaIn[k - 1] || !areaIn[k + 1] || !areaIn[k - w] || !areaIn[k + w]) e.append(k);
+    }
+  }
+  pencilEdge = e;
+  pencilEdgeFor = areaFor;
+  pencilEdgeSlot = new int[w * h];
+  java.util.Arrays.fill(pencilEdgeSlot, -1);
+  for (int s = 0; s < e.size(); s++) pencilEdgeSlot[e.get(s)] = s;
+  newPencilRound();
+}
+
+// a new round of the area's edges: none of them drawn yet (CARRY ON, or a new area)
+void newPencilRound() {
+  if (pencilEdge == null) return;
+  int n = pencilEdge.size();
+  pencilEdgeDone = new boolean[n];
+  pencilEdgeTodo = new IntList(n);
+  for (int s = 0; s < n; s++) pencilEdgeTodo.append(s);
+  pencilEdgeLeft = n;
+}
+
+// a line tracing the area's edges is at (x, y): the edge there's been drawn
+void markPencilEdge(float x, float y) {
+  if (pencilEdgeDone == null || pencilEdgeSlot.length != areaW * areaH) return;
+  int r = max(1, ceil(3.0 * areaW / photo.width));
+  int ax = (int) (x * areaW / photo.width), ay = (int) (y * areaH / photo.height);
+  for (int j = max(0, ay - r); j <= min(areaH - 1, ay + r); j++) {
+    for (int i = max(0, ax - r); i <= min(areaW - 1, ax + r); i++) {
+      int s = pencilEdgeSlot[i + j * areaW];
+      if (s >= 0 && !pencilEdgeDone[s]) {
+        pencilEdgeDone[s] = true;
+        pencilEdgeLeft--;
+      }
+    }
+  }
+}
+
+// tracing the area's edges, whether they've all been gone round this round and the last lines are done
+boolean pencilRoundOver() {
+  return pencilEdge != null && pencilEdge.size() > 0 && pencilEdgeLeft <= 0 && pencils.isEmpty();
+}
+
+// the level the pencils trace: the map's "level", or halfway across the area's edge
+float pencilLevel() {
+  return pencilOnArea ? 0.5 : t("level");
+}
+
 boolean onEdge(float x, float y) {
   float[] gr = pencilSlope(x, y);
-  return abs(pencilAt(x, y) - t("level")) < 0.05 && gr[2] > 0.0004;
+  return abs(edgeAt(x, y) - pencilLevel()) < 0.05 && gr[2] > 0.0004;
 }
 
 class Pencil {
@@ -97,7 +199,7 @@ class Pencil {
     this.y = y0 = y;
     this.heading = wanderTo = heading;
     len = t("length") * random(0.7, 1.15);
-    c = systemColour(x, y);
+    c = t("one") > 0.5 ? pencilInk : systemColour(x, y);
     alpha = toolAlpha(x, y);
   }
 
@@ -129,6 +231,7 @@ class Pencil {
     float half = max(0.25, t("width") / 2 * (0.6 + 0.4 * press));
     float nx = -sin(heading), ny = cos(heading);
     float ax = x + nx * half, ay = y + ny * half, bx = x - nx * half, by = y - ny * half;
+    if (pencilOnArea && !straight) markPencilEdge(x, y);
     if (down) {
       float a = alpha * (0.35 + 0.65 * min(1, press));
       grainVertex(g, pax, pay, a);
@@ -152,8 +255,8 @@ class Pencil {
   void steer() {
     int kind = (int) t("kind");
     float hold = t("hold");
-    if (kind == 0) {
-      float m = pencilAt(x, y);
+    if (kind == 0 || kind == 3) {
+      float m = edgeAt(x, y);
       float[] gr = pencilSlope(x, y);
       if (gr[2] > 0.0004) {
         // along the edge (across the slope), keeping on the way it's going ...
@@ -161,12 +264,12 @@ class Pencil {
         float tx = -uy, ty = ux;
         if (tx * cos(heading) + ty * sin(heading) < 0) { tx = -tx; ty = -ty; }
         // ... and back towards the edge: downhill where it's too light, uphill where too dark
-        float pull = constrain((m - t("level")) / 0.08, -1, 1) * (0.3 + 1.5 * hold);
+        float pull = constrain((m - pencilLevel()) / 0.08, -1, 1) * (0.3 + 1.5 * hold);
         float target = atan2(ty - uy * pull, tx - ux * pull);
         heading += angleBetween(heading, target) * (0.08 + 0.4 * hold);
       }
       // wandered off into flat or far-off parts: lift
-      lost = gr[2] < 0.0004 || abs(m - t("level")) > 0.2 ? lost + 1 : 0;
+      lost = gr[2] < 0.0004 || abs(m - pencilLevel()) > 0.2 ? lost + 1 : 0;
       if (lost > 40) done = true;
     } else if (kind == 1) {
       heading += angleBetween(heading, flowAngle(x, y)) * (0.03 + 0.3 * hold);
@@ -216,7 +319,7 @@ void hatchGroup(PGraphics g) {
   int n = 3 + (int) random(3 + 6 * dark);
   float gap = t("width") * 1.5 + 2 + (1 - dark) * 5;
   float L = (10 + 30 * dark) * random(0.7, 1.2);
-  color c = systemColour(x, y);
+  color c = t("one") > 0.5 ? pencilInk : systemColour(x, y);
   float a = toolAlpha(x, y);
   for (int k = 0; k < n; k++) {
     float o = (k - n / 2.0) * gap;
@@ -245,28 +348,49 @@ float paperGrain(float x, float y) {
 // the chosen map at (x, y), 0 .. 1, blurred, smooth between pixels - turned over with
 // "follow the light parts", so the light parts count as the dark
 float pencilAt(float x, float y) {
+  float m = sampleSmooth(pencilMap, x, y);
+  return t("inv") > 0.5 ? 1 - m : m;
+}
+
+// what the tracing pencils go round: the map, or the area (1 in it, 0 out) when it's the area's edges
+float edgeAt(float x, float y) {
+  return pencilOnArea ? sampleSmooth(pencilArea, x, y) : pencilAt(x, y);
+}
+
+// one of these blurred, photo-sized arrays at (x, y), smooth between pixels
+float sampleSmooth(float[] a, float x, float y) {
   int w = photo.width, h = photo.height;
   x = constrain(x, 0, w - 1.001);
   y = constrain(y, 0, h - 1.001);
   int i = (int) x, j = (int) y, k = i + j * w;
   float fx = x - i, fy = y - j;
-  float a = lerp(pencilMap[k], pencilMap[k + 1], fx), b = lerp(pencilMap[k + w], pencilMap[k + w + 1], fx);
-  float m = lerp(a, b, fy);
-  return t("inv") > 0.5 ? 1 - m : m;
+  return lerp(lerp(a[k], a[k + 1], fx), lerp(a[k + w], a[k + w + 1], fx), fy);
 }
 
-// which way is uphill (towards the light) at (x, y), and how steeply: { x, y, steepness }
+// which way is uphill (towards the light, or into the area) at (x, y) on what the tracing pencils
+// go round, and how steeply: { x, y, steepness }
 float[] pencilSlope(float x, float y) {
-  float gx = (pencilAt(x + 2, y) - pencilAt(x - 2, y)) / 4, gy = (pencilAt(x, y + 2) - pencilAt(x, y - 2)) / 4;
+  float gx = (edgeAt(x + 2, y) - edgeAt(x - 2, y)) / 4, gy = (edgeAt(x, y + 2) - edgeAt(x, y - 2)) / 4;
   return new float[] { gx, gy, sqrt(gx * gx + gy * gy) };
 }
 
-// the chosen map, blurred, made again when the map or the picture changes
+// the chosen map, blurred, made again when the map or the picture changes - and the area, the same,
+// when the pencils trace its edges
 void smoothPencilMap() {
+  int w = photo.width, h = photo.height;
+  if (pencilOnArea && !(areaFor.equals(pencilAreaFor) && pencilArea != null && pencilArea.length == w * h)) {
+    float[] a = new float[w * h];
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) a[x + y * w] = inArea(x, y) ? 1 : 0;
+    for (int pass = 0; pass < 2; pass++) {
+      boxBlur(a, w, h, 4, true);
+      boxBlur(a, w, h, 4, false);
+    }
+    pencilArea = a;
+    pencilAreaFor = areaFor;
+  }
   int m = (int) t("map") + 1;                    // the list leaves out "none"
   String key = faceName + " " + m + (m == MAP_ZONE ? " " + zoneKey() : "");     // (the zone: made again when it changes)
   if (key.equals(pencilMapFor) && pencilMap != null) return;
-  int w = photo.width, h = photo.height;
   float[] a = new float[w * h];
   for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) a[x + y * w] = mapAt(m, x, y);
   for (int pass = 0; pass < 2; pass++) {

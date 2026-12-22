@@ -23,6 +23,7 @@ void paintScrapes() {
   if (t("on") < 0.5 || t("kind") == SCRAPE_ERASE || L < 0 || !areaAllows()) return;
   int n = countFor(t("rate"));
   if (n == 0) return;
+  layerTool[L] = T_SCRAPE;                // (shown on the layer's box)
   if (scrapeMask == null || scrapeMask.width != photo.width || scrapeMask.height != photo.height) {
     scrapeMask = createGraphics(photo.width, photo.height, P2D);
   }

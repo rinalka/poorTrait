@@ -81,7 +81,21 @@ public class Panel extends PApplet {
   int[] TOOL_COLOURS = { 0xFFD8C8EE, 0xFFCCB9E7, 0xFFB29AD6, 0xFFC3D8F0, 0xFFB3CDEA, 0xFFA5C2E2, 0xFF91B3D8, 0xFFC1ABE0, 0xFFBCA6DA, 0xFFCFABA2, 0xFFCFABA2 };
   int viewBase = 0xFFDCE6F2, mapsBlue = 0xFF9FC1E8, layersBlue = 0xFFC3DAF3;   // VIEW, and its two columns
   int[] layerSection = new int[LAYERS];         // each layer's box
+  // its title line: its place in the stack (B at the bottom, B+1 .. B+6 up), its name in the middle,
+  // and the tool that last painted on it, on the right (that one's moved as its width changes)
+  Textlabel[] layerPlaceText = new Textlabel[LAYERS], layerToolText = new Textlabel[LAYERS];
+  Row[] layerTitleRow = new Row[LAYERS];
+  int[] layerToolItem = new int[LAYERS];
+  String[] layerTitleShown = new String[LAYERS];
   // their colours: reds, LAYER 1 the lightest to LAYER B the darkest
+  // a layer box's colour shows how the layer is: its own mild red while it's empty, a soft green once
+  // it has paint on it, grey while it isn't shown
+  int layerFull = 0xFFBCCFB6, layerHidden = 0xFFB4B4B4;
+  int layerDrag = -1;                // the layer whose box is being dragged by its title bar (-1: none)
+  float layerDragY0;
+  boolean layerDragMoved;            // (not moved: a click, which shows or hides it)
+  String layerSwapSent = "";         // the stack when a move was sent, till the painter has made it
+  int runColumn;                     // RUN's column, at the bottom of column 3
   int[] LAYER_COLOURS = { 0xFFFBE2E0, 0xFFF3CECB, 0xFFEBB9B7, 0xFFE3A5A2, 0xFFDB918D, 0xFFD37C79, 0xFFCB6864 };
   int runGreen = 0xFF2E9E48, runGreenHover = 0xFF45B860, runRed = 0xFFCC3B2E, runRedHover = 0xFFE26A5E;
   int orange = 0xFFE08A1E, orangeHover = 0xFFF0A040;
@@ -139,7 +153,17 @@ public class Panel extends PApplet {
   volatile int recolourKind = 0;
   int recolourShown = -1;             // the map VIEW was switched to for that (-1: none)
   float recolourShowBefore = 0;       // ... and what it showed before
-  Row accentBar;                      // the row COLOUR's accent hue bar is drawn in
+  Row accentBar;                      // the row COLOUR's accent wheel is drawn in
+  // the accents: hues from accentFrom on, clockwise (degrees; it can go past red), and saturations (%)
+  volatile float accentFrom = 0, accentSpan = 25, accentIn = 70, accentOut = 95;
+  final int WHEEL = 98;               // the wheel's width
+  PImage wheelImg;
+  String wheelFor = "";
+  // what's being dragged on it: 0 nothing, 1 a new choice, 2 all of it, 3 / 4 where the hues start / end,
+  // 5 / 6 the inner / outer edge
+  int wheelDrag = 0;
+  float wheelX0, wheelY0, wheelHue0, wheelSat0, wheelLast, wheelTurn;     // where it started, and how far round it's gone
+  float[] wheelWas = new float[4];    // the choice as it was then
   Textlabel recolourText;
   boolean recolourSyncing = false;    // the sliders are being set to show a swatch, not moved
   final int SWATCH_COLS = 5, SWATCH_H = 35;
@@ -200,10 +224,12 @@ public class Panel extends PApplet {
   int dark = 0xFF232323;     // text on the coloured blocks (dark grey)
   volatile String editing = "knife";   // the tool switched on in column 2, whose settings columns 3 - 4 show
   String shownEditing = "";
-  // (an experiment) the panel as steps: column 2 is a list of choices one under another - ON LAYER, IN
-  // AREA, USING TOOL, STARTING AT, COLOUR FROM, CARRYING - and column 3 the chosen tool's settings, then
-  // the rest of APPLY, MOVEMENT and COLOUR. Each list shows, and sets, the chosen tool's own setting
-  // (wizardEvent, wizardSync). Not saved: the settings they stand for are. false: the panel as it was
+  // (an experiment) the panel as steps: column 2 is a box for each choice, one under another - ON LAYER,
+  // IN AREA, USING TOOL, STARTING AT, COLOUR FROM, CARRYING. Column 3 starts empty; once a choice is made,
+  // what goes with it comes up beside it, and the steps after move down to make room: the layer's box
+  // (out of column 4, which keeps its place empty), APPLY, the tool's box, MOVEMENT, COLOUR (layoutSteps).
+  // Each list shows, and sets, the chosen tool's own setting (wizardEvent, wizardSync). false: the panel
+  // as it was
   final boolean WIZARD = true;
   final String[] WZ = { "wz_layer", "wz_area", "wz_tool", "wz_start", "wz_pickup", "wz_carry" };
   ScrollableList[] wzLists = new ScrollableList[WZ.length];
@@ -212,6 +238,9 @@ public class Panel extends PApplet {
   int[] wzShown = { -2, -2, -2, -2, -2, -2 };
   boolean wzSyncing = false;
   boolean wzWasOpen = false;
+  final int WZ_GROUPS = 5;            // the steps with what's beside them: layer, area, tool, start, colour
+  int wzColumn = -1, boxColumn = -1, layerColumn = -1;     // made as columns 2, 3 and 4, shown as 3, 4 and 2
+  int[] wzSection = new int[WZ.length];
   final String[] START_NAMES = { "random", "weighted by map", "grid", "mouse (2D, hold button)",
     "on the outline  (SETUP 3)", "at vertex  (mesh)", "at tri  (mesh)", "at blob  (masses)", "in zone  (ZONE)" };
   final String[] PICKUP_NAMES = { "photo", "canvas (wet)", "mix", "masses", "random  (accent ranges)", "palette  (SETUP 5)", "mesh", "mesh  (palette)", "zone  (photo)", "zone  (palette)" };
@@ -241,6 +270,7 @@ public class Panel extends PApplet {
     int section;
     boolean autoSetting;     // one of AUTOMATION's
     boolean toolSetting;     // one of a tool's settings, in its box in column 2
+    int group = -1;          // (WIZARD) which step it goes with, 0 .. WZ_GROUPS - 1
     int band;                // 0, or a part of its section drawn a shade lighter or darker (drawBands)
     ArrayList<ControllerInterface> items = new ArrayList<ControllerInterface>();
     ArrayList<String> itemWhen = new ArrayList<String>();
@@ -248,7 +278,7 @@ public class Panel extends PApplet {
   }
 
   public void settings() {
-    size(1400, 1000);
+    size(1400, 1200);
   }
 
   public void setup() {
@@ -513,6 +543,9 @@ public class Panel extends PApplet {
       if (k < LAYERS - 1) moveButton("layerDown" + pos, "v", 128, LAYER_TOP + 22 * k);
     }
     row(4);
+    // (for now LAYERS isn't shown: the layer boxes in column 2 show which layers are shown and empty,
+    // a click on a box's title bar shows or hides it, and dragging it moves it up or down the stack)
+    for (Row lr : columns.get(columns.size() - 1)) if (lr.section == layersSection) lr.when = "later";
     inView = false;
 
     // ZONE, LIGHT, RECOLOUR and MERGE: in column 1 under VIEW (and, like it, hidden while a SETUP box is open).
@@ -688,9 +721,9 @@ public class Panel extends PApplet {
     onlyWhen("merge");
     for (Row vr : columns.get(columns.size() - 1)) vr.when = vr.when.equals("") ? "noSetupOpen" : vr.when + "&noSetupOpen";
 
-    // RUN: at the very bottom of column 2, so no box above can grow over it. One row: RUN (STOP while
+    // RUN: at the very bottom of the steps' column (shown as column 3), so no box above can grow over it. One row: RUN (STOP while
     // it runs), PAUSE (CARRY ON while paused) and SAVE. (The painting speed is at the top of AUTOMATION.)
-    bottomColumn(1, -1);
+    runColumn = bottomColumn(1, -1);
     sections++;
     runSection = sections - 1;
     row(34);
@@ -701,14 +734,14 @@ public class Panel extends PApplet {
     button("saveNow", "SAVE", 222, 66);
     for (int k = 1; k < cur.items.size(); k++) cur.dy.set(k, 6);
 
-    // AUTOMATION (the Automation tab), in column 2 just above RUN (if the tool's settings don't leave room for
-    // its sliders, they're folded away: see layout()). At the top the painting speed (how fast it
+    // AUTOMATION (the Automation tab), at the very bottom of column 1, under VIEW (if column 1 doesn't leave
+    // room for its sliders, they're folded away: see layout(); like VIEW it's hidden while a SETUP box is open). At the top the painting speed (how fast it
     // paints - the window and the panel keep going at full speed). Then the chosen tool's size (or
     // length) moved up and down by a sine wave while it paints, between its shortest and longest -
     // each tool has its own; only the chosen one's shows, with an on / off box like the tools' (red
     // off, green on). Last NUDGE, which moves every slider that can change while running a random bit
-    autoColumn = bottomColumn(1, -1);
-    colBottom.set(colBottom.size() - 1, 2);
+    autoColumn = bottomColumn(0, -1);
+    colBottom.set(colBottom.size() - 1, 3);
     inView = true;                       // (not greyed out)
     header("AUTOMATION");
     autoSection = sections - 1;
@@ -726,7 +759,7 @@ public class Panel extends PApplet {
       on.getCaptionLabel().align(ControlP5.RIGHT_OUTSIDE, ControlP5.CENTER).setPaddingX(8);
       register(n + "_autoOn", on);
       put(on, 0, 6);
-      onlyWhen("edit " + n + "&notErase");
+      onlyWhen("edit " + n + "&notErase&toolThere");
       Slider a = slider(n + "_autoMin", lo, AUTO_LIMITS[i][0], AUTO_LIMITS[i][1], AUTO_DEFAULT[i][0]);
       onlyWhen("edit " + n + "&autoOn");
       Slider b = slider(n + "_autoMax", hi, AUTO_LIMITS[i][0], AUTO_LIMITS[i][1], AUTO_DEFAULT[i][1]);
@@ -747,6 +780,7 @@ public class Panel extends PApplet {
     button("nudge", "NUDGE", 0, 66);
     sliderAt("nudgeAmount", "how far", 0, 1, 0.2, 76, 5, 100);
     row(6);
+    for (Row ar : columns.get(columns.size() - 1)) ar.when = ar.when.equals("") ? "noSetupOpen" : ar.when + "&noSetupOpen";
     inView = false;
 
     // ---------------------------------------------------- column 2: the tools
@@ -755,7 +789,7 @@ public class Panel extends PApplet {
     column();
     // (the experiment: the steps here, and the tools' boxes in column 3 - see WIZARD)
     if (WIZARD) {
-      header("PAINT");
+      wzColumn = columns.size() - 1;
       String[] layerItems = new String[LAYERS];
       for (int i = 0; i < LAYERS; i++) layerItems[i] = "layer " + LAYER_NAMES[i];
       String[] areaItems = new String[AREA_ORDER.length];
@@ -766,8 +800,8 @@ public class Panel extends PApplet {
       wzList(3, "STARTING AT", START_NAMES, "wzStart");
       wzList(4, "COLOUR FROM", PICKUP_NAMES, "toolOn&hasColour");
       wzList(5, "CARRYING", CARRY_NAMES, "wzCarry");
-      row(8);
       column();
+      boxColumn = columns.size() - 1;
     }
     // COPY (the Copy tab): a map and a layer. (The button that lays the one on the other is in MOVEMENT)
     toolBox(T_COPY, false);
@@ -979,7 +1013,7 @@ public class Panel extends PApplet {
 
     // the pencil (the Pencil tab): how it steers, on which map, and the hand
     toolBox(4, false);
-    radio("pencil_kind", new String[] { "trace the edges", "flow from the map", "wander" }, 2, 0);
+    radio("pencil_kind", new String[] { "trace the edges", "flow from the map", "wander", "trace the area's edges" }, 2, 0);
     onlyWhen("on pencil");
     // (above the map and level, which hatching needs even when the lines wander)
     toolSlider("hatch", "hatching  (groups a frame)", 0, 5, 0);
@@ -1065,6 +1099,7 @@ public class Panel extends PApplet {
     // and area; with the others it stays open to choose the colours or pieces, and its title (or the PICK
     // button) closes it. Clicking its title opens it again, over the others (see applyShut()). SCRAPE and COPY only
     // have the layer in ON LAYER - the one paint comes off, or the map goes on
+    int applyFrom = columns.get(columns.size() - 1).size();
     applyHeader = header("APPLY");
     cur.dx.set(0, 20);                   // room for the square before it (drawn in draw())
     applySection = sections - 1;
@@ -1094,6 +1129,7 @@ public class Panel extends PApplet {
     }
     // IN AREA (the Area tab): each tool's choice, and the colours' own settings - the colours
     // themselves are shared by every tool, chosen in the strip or on the masses (or the mesh)
+    int areaFrom = columns.get(columns.size() - 1).size();
     curBand = 2;
     row(24);
     label("IN AREA", 0);
@@ -1146,6 +1182,7 @@ public class Panel extends PApplet {
     areaPickButton = button("areaPickMasses", "PICK ON THE MASSES", 0, 222);
     button("areaClear", "CLEAR", 230, 80);
     onlyWhen("applyOpen&areaPickable");
+    int areaTo = columns.get(columns.size() - 1).size();
     curBand = 0;
     row(5);
     onlyWhen("applyOpen");
@@ -1241,13 +1278,14 @@ public class Panel extends PApplet {
     row(6);
     onlyWhen("hasMove");
 
+    int colourFrom = columns.get(columns.size() - 1).size();
     colourHeader = header("COLOUR");
     onlyWhen("hasColour");
     float[] contrastDefault = { 0, 0, 0.5, 0.6, 0.55, 0, 0.9, 0, 0 };
     for (int i = 0; i < PAINT_TOOLS; i++) {
       String n = TOOLS[i];
-      // flow and outline can draw in one colour of your own instead
-      if (n.equals("flow") || n.equals("outline")) {
+      // flow, outline and pencil can draw in one colour of your own instead
+      if (n.equals("flow") || n.equals("outline") || n.equals("pencil")) {
         row(24);
         toggle(n + "_one", "one colour", false, 0);
         onlyWhen("edit " + n);
@@ -1296,17 +1334,9 @@ public class Panel extends PApplet {
     }
     // the accent colours: each accent is a new colour, picked at random between these limits. (Shared
     // by every tool, but only shown while the tool chosen makes accents)
-    row(20);
-    label("accent colours  (all tools) - at random between", 0);
-    onlyWhen("hasColour&accents");
-    row(12);
+    row(WHEEL + 4);                      // (the wheel: drawAccentWheel)
     accentBar = cur;
-    onlyWhen("hasColour&accents");
-    range("accentHue", "hue  (degrees)", 0, 360, 0, 25);
-    onlyWhen("hasColour&accents");
-    range("accentSat", "saturation  (%)", 0, 100, 70, 95);
-    onlyWhen("hasColour&accents");
-    range("accentBri", "brightness  (%)", 0, 100, 60, 85);
+    rangeAt("accentBri", "brightness", 0, 100, 60, 85, WHEEL + 14, 80, 130);
     onlyWhen("hasColour&accents");
     row(6);
     onlyWhen("hasColour");
@@ -1317,20 +1347,40 @@ public class Panel extends PApplet {
       Row cr = col3.get(i);
       cr.when = cr.when.equals("") ? "applyShut" : cr.when + "&applyShut";
     }
+    if (WIZARD) {
+      // each row goes with its step, and all but the area's own wait for a tool. APPLY comes before the
+      // tool's box, as its step does, and what's the area's comes first in it
+      for (int i = 0; i < col3.size(); i++) {
+        Row br = col3.get(i);
+        br.group = i < applyFrom ? 2 : i < applyRows ? 1 : i < colourFrom ? 3 : 4;
+        boolean areas = i == applyFrom || i >= areaFrom && i < applyRows;
+        br.when += (br.when.equals("") ? "" : "&") + (areas ? "areaSet" : br.group == 1 ? "areaSet&toolOn" : "toolOn");
+      }
+      ArrayList<Row> now = new ArrayList<Row>();
+      now.add(col3.get(applyFrom));
+      now.addAll(col3.subList(areaFrom, areaTo));
+      now.addAll(col3.subList(applyFrom + 1, areaFrom));
+      now.addAll(col3.subList(areaTo, applyRows));
+      now.addAll(col3.subList(0, applyFrom));
+      now.addAll(col3.subList(applyRows, col3.size()));
+      columns.set(boxColumn, now);
+    }
 
-    // ---------------------------------------------------- column 4: LAYER 1 - 5, A, B
+    // ---------------------------------------------------- column 4 (shown as column 2): LAYER 1 - 5, A, B
     column();
+    layerColumn = columns.size() - 1;
 
     // a box for each of the layers (the Layers tab), each its own red (LAYER_COLOURS):
-    // CLEAR empties it; how see-through it is and how it's combined with the layers under it; how far
+    // its title line has its place in the stack, its name and the tool last used on it (updateLayerTitles);
+    // the red CLEAR at the bottom right empties it; how see-through it is and how it's combined with the layers under it; how far
     // it floats above them (its gap - 0 is not at all), its shadow, softness and lit edges; and how
-    // much its thick paint catches the light (impasto). (Whether each shows is in VIEW's LAYERS list;
-    // which layer each tool paints on is in its APPLY)
+    // much its thick paint catches the light (impasto). The boxes are in the stack's order, the top layer
+    // first, coloured by how the layer is (red empty, green painted, grey hidden): a click on a title bar
+    // shows or hides the layer, and dragging it moves the layer up or down (layerTitlePressed). Which layer
+    // each tool paints on is in ON LAYER, and that one's box has a green frame
     // (the boxes are kept tight so the column fits the window)
     for (int i = 0; i < LAYERS; i++) {
-      layerSection[i] = layerHeader("LAYER " + LAYER_NAMES[i]);
-      button("clearLayer" + i, "CLEAR", 240, 64).setHeight(18);
-      cur.dy.set(cur.dy.size() - 1, 4);
+      layerSection[i] = layerHeader("LAYER " + LAYER_NAMES[i], i);
       row(24);
       sliderAt("layerSeeThrough" + i, "transparency", 0, 1, 0, 0, 1, 100);
       list("layerBlend" + i, layerBlendNames, 0, 200, 110);
@@ -1340,7 +1390,10 @@ public class Panel extends PApplet {
       boxSlider("boxSoftness" + i, "softness", 0, 1, 0.4, 160);
       boxSlider("boxRim" + i, "lit edges", 0, 1, 0, 240);
       slider("layerImpasto" + i, "impasto", 0, 1, 0.5);
-      row(2);
+      Button clear = button("clearLayer" + i, "CLEAR", 246, 64).setHeight(18);
+      clear.setColorBackground(color(190, 30, 30)).setColorForeground(color(230, 60, 60)).setColorActive(color(255, 90, 90));
+      clear.getCaptionLabel().setColor(color(255));
+      row(4);
     }
 
     // the lists open downwards over the controls under them, so draw them last - the higher
@@ -1371,6 +1424,15 @@ public class Panel extends PApplet {
     for (int i = 0; i < layerSection.length; i++) blockColour[layerSection[i]] = LAYER_COLOURS[i];
     for (int i = 0; i < TOOLS.length; i++) blockColour[toolSection[i]] = TOOL_COLOURS[i];
     for (int s : new int[] { viewSection, layersSection, autoSection, recolourSection, lightSection, mergeSection, zoneSection }) blockColour[s] = viewBase;
+    // (WIZARD) the columns as they're shown: the layer boxes in column 2, the steps (and RUN under them) in
+    // column 3 and the tool's settings in column 4
+    if (WIZARD) {
+      colAt.set(layerColumn, 1);
+      colAt.set(wzColumn, 2);
+      colAt.set(runColumn, 2);
+      colAt.set(boxColumn, 3);
+    }
+    if (WIZARD) for (int k = 0; k < WZ.length; k++) blockColour[wzSection[k]] = 0xFFCFD6B4;      // (the steps, all alike)
     layout();
     ready = true;
   }
@@ -1458,7 +1520,7 @@ public class Panel extends PApplet {
     drawSwatches();
     drawPaletteSwatches();
     drawStrip(areaStrip, areaPick);
-    drawAccentBar();
+    drawAccentWheel();
     drawAutoWave();
     // a frame round the box of the tool that's on
     int ch = toolSection[max(0, java.util.Arrays.asList(TOOLS).indexOf(editing))];
@@ -1475,6 +1537,7 @@ public class Panel extends PApplet {
     for (ScrollableList l : lists) open |= l.isOpen();
     if (open != listOpen) {
       listOpen = open;
+      for (ScrollableList l : lists) if (l.isOpen()) l.bringToFront();      // (over whatever's under it now)
       for (ControllerInterface c : cp5.getAll()) {
         if (c instanceof Controller && !(c instanceof ScrollableList)) ((Controller) c).setLock(open);
       }
@@ -1551,8 +1614,7 @@ public class Panel extends PApplet {
     moveHeader.setText("MOVEMENT" + toolNow + (!WIZARD && shown("makesMarks&moveOpen") ? "     click here when done" : ""));
     moveText.setText(moveLine());
     colourHeader.setText("COLOUR" + toolNow);
-    applyHeader.setText("APPLY  -  " + toolTitles[max(0, java.util.Arrays.asList(TOOLS).indexOf(editing))].toLowerCase()
-      + "     " + (!layerPicked() ? "pick a layer" : !areaPicked() ? (areaUsed() ? areaChoose() : "pick an area")
+    applyHeader.setText("APPLY" + (WIZARD && !toolOn() ? "" : toolNow) + "     " + (!layerPicked() ? "pick a layer" : !areaPicked() ? (areaUsed() ? areaChoose() : "pick an area")
       : WIZARD || applyShut() ? applyLine() : "click here when done"));
     for (int k = 0; k < S_COUNT; k++) boxTitles[k].setText(boxNames[k] + (openSetup == k ? "     click here when done" : ""));
     sourceText.setText(sourceDone ? faceName + "     " + photo.width + " x " + photo.height + " pixels" : "click to choose a picture");
@@ -1564,8 +1626,10 @@ public class Panel extends PApplet {
     outlineText.setText(outlineStatus());
     fieldText.setText(fieldStatus());
 
-    // VIEW's layers: an empty one's box is white (grey while it's hidden)
+    updateLayerTitles();
+    // VIEW's layers: an empty one's box is white (grey while it's hidden) - and the layer boxes' colours
     for (int i = 0; i < LAYERS; i++) {
+      blockColour[layerSection[i]] = value("layerOn" + i) < 0.5 ? layerHidden : layerEmpty[i] ? LAYER_COLOURS[i] : layerFull;
       Toggle t = (Toggle) all.get("layerOn" + i);
       t.setColorActive(layerEmpty[i] ? color(255) : color(110, 170, 240)).setColorBackground(layerEmpty[i] ? color(150) : color(60));
       t.setCaptionLabel(LAYER_NAMES[i] + "   " + (layerEmpty[i] ? "empty" : t.getValue() > 0.5 ? "shown" : "hidden"));
@@ -1595,7 +1659,7 @@ public class Panel extends PApplet {
     // with every tool off, column 3 still shows the last tool's settings, under a grey cover
     boolean anyOn = false;
     for (String t : TOOLS) anyOn |= value(t + "_on") > 0.5;
-    if (!anyOn) {
+    if (!anyOn && !WIZARD) {
       fill(128, 124);
       noStroke();
       rect(16 + 2 * colW - 12, 0, colW, height - 28);
@@ -1639,7 +1703,9 @@ public class Panel extends PApplet {
       return;
     }
     if (gated && !overSetup() && !inBlock(viewSection, 0) && !inBlock(layersSection, 0)) return;   // the rest is greyed out
+    if (layerTitlePressed()) return;
     if (swatchClicked()) return;
+    if (wheelPressed()) return;
     if (paletteSwatchClicked()) return;
     if (areaSwatchClicked()) return;
     int[] secs = boxSections();
@@ -1697,6 +1763,11 @@ public class Panel extends PApplet {
   // close and are done. Done when the button is let go - the list opens under the mouse, and
   // controlP5 picks a list item on letting go
   public void mouseReleased() {
+    wheelDrag = 0;
+    if (layerDrag >= 0) {
+      layerReleased();
+      return;
+    }
     boolean layerWas = layerClicked;
     layerClicked = false;
     if (layerWas) applyOpen = areaUsed();        // (the colours, blobs ... are chosen with it open)
@@ -2087,29 +2158,145 @@ public class Panel extends PApplet {
 
   // the swatches: each the colour it was on the left, as it is now on the right, with its number,
   // and a thick frame if it's chosen
-  // over COLOUR's accent hue range: the hues, darkened outside the range, and to the right a few
-  // accents as they could come out, with the saturation and brightness ranges too
-  void drawAccentBar() {
-    if (accentBar == null || accentBar.y < 0 || block[accentBar.section] == null) return;
-    float x = block[accentBar.section][0], y = accentBar.y + 1;
-    Range h = (Range) all.get("accentHue"), sa = (Range) all.get("accentSat"), br = (Range) all.get("accentBri");
-    float lo = h.getLowValue(), hi = h.getHighValue();
-    int w = 170;
+  // the accent colours' wheel: hues round it (red at the top, clockwise), saturation from the middle
+  // out. The part chosen is framed, in the accents' own brightness, the rest faded; beside it, some accents.
+  // Dragged: from inside the part, all of it moves; from one of its edges, that edge; from anywhere else,
+  // a new part is swept out (just a click: a small one there)
+  float wheelMidX() { return block[accentBar.section][0] + WHEEL / 2.0; }
+  float wheelMidY() { return accentBar.y + WHEEL / 2.0; }
+  boolean wheelShown() { return accentBar != null && accentBar.y >= 0 && block[accentBar.section] != null; }
+  // the hue (degrees) and saturation (%) at (x, y)
+  float wheelHue(float x, float y) { return turned(degrees(atan2(y - wheelMidY(), x - wheelMidX())) + 90); }
+  float wheelSat(float x, float y) { return dist(x, y, wheelMidX(), wheelMidY()) / (WHEEL / 2.0) * 100; }
+  // degrees as 0 .. 360, and as the shorter way round: -180 .. 180
+  float turned(float d) { return d - 360 * floor(d / 360); }
+  float shortTurn(float d) { return turned(d + 180) - 180; }
+
+  void drawAccentWheel() {
+    if (!wheelShown()) return;
+    Range br = (Range) all.get("accentBri");
+    float dim = br.getLowValue(), bright = br.getHighValue(), cx = wheelMidX(), cy = wheelMidY();
+    float from = accentFrom, span = accentSpan, in = accentIn, out = accentOut;
+    int back = blockColour[accentBar.section];
+    String key = from + " " + span + " " + in + " " + out + " " + bright + " " + back;
+    if (!key.equals(wheelFor)) {
+      wheelFor = key;
+      int n = WHEEL * 2;                 // (twice as fine: screens at 200%)
+      wheelImg = createImage(n, n, ARGB);
+      wheelImg.loadPixels();
+      for (int j = 0; j < n; j++) {
+        for (int i = 0; i < n; i++) {
+          float dx = i + 0.5 - n / 2.0, dy = j + 0.5 - n / 2.0, d = sqrt(dx * dx + dy * dy);
+          float solid = constrain(n / 2.0 - d, 0, 1);
+          if (solid <= 0) continue;
+          float hue = turned(degrees(atan2(dy, dx)) + 90), sat = min(100, d / (n / 2.0) * 100);
+          boolean chosen = sat >= in && sat <= out && turned(hue - from) <= span;
+          int c = java.awt.Color.HSBtoRGB(hue / 360, sat / 100, chosen ? bright / 100 : 0.95);
+          if (!chosen) c = lerpColor(c, back, 0.55);
+          wheelImg.pixels[i + j * n] = c & 0xFFFFFF | round(solid * 255) << 24;
+        }
+      }
+      wheelImg.updatePixels();
+    }
+    image(wheelImg, cx - WHEEL / 2.0, cy - WHEEL / 2.0, WHEEL, WHEEL);
+    // the frame round the part chosen
+    noFill();
+    stroke(dark);
+    strokeWeight(1.5);
+    float a = radians(from - 90), b = radians(from + span - 90), r0 = in / 100 * WHEEL / 2, r1 = out / 100 * WHEEL / 2;
+    ellipseMode(CENTER);
+    arc(cx, cy, 2 * r1, 2 * r1, a, b);
+    if (r0 > 0) arc(cx, cy, 2 * r0, 2 * r0, a, b);
+    if (span < 360) {
+      line(cx + cos(a) * r0, cy + sin(a) * r0, cx + cos(a) * r1, cy + sin(a) * r1);
+      line(cx + cos(b) * r0, cy + sin(b) * r0, cx + cos(b) * r1, cy + sin(b) * r1);
+    }
     noStroke();
-    for (int i = 0; i < w; i++) {
-      float hue = i / (float) (w - 1) * 360;
-      int c = java.awt.Color.HSBtoRGB(hue / 360, 1, 1);
-      fill(hue >= lo && hue <= hi ? c : lerpColor(c, color(40), 0.7));
-      rect(x + i, y, 1, 9);
+    float x = block[accentBar.section][0] + WHEEL + 14, y = accentBar.y;
+    fill(dark);
+    textAlign(LEFT, TOP);
+    text("accents  (all tools)  -  drag the wheel", x, y + 1);
+    text("hue  " + (span >= 360 ? "all" : round(from) % 360 + " - " + round(from + span) % 360)
+      + "      saturation  " + round(in) + " - " + round(out), x, y + 52);
+    textAlign(LEFT, BASELINE);
+    for (int k = 0; k < 8; k++) {
+      float hue = (from + span * k / 7.0) / 360;
+      float s = lerp(in, out, (k % 3) / 2.0) / 100, l = lerp(dim, bright, ((k + 1) % 3) / 2.0) / 100;
+      fill(java.awt.Color.HSBtoRGB(hue - floor(hue), s, l));
+      rect(x + k * 24, y + 24, 21, 18, 2);
     }
-    for (int k = 0; k < 6; k++) {
-      float f = k / 5.0;
-      float hue = lerp(lo, hi, f) / 360;
-      float s = lerp(sa.getLowValue(), sa.getHighValue(), (k % 3) / 2.0) / 100;
-      float b = lerp(br.getLowValue(), br.getHighValue(), ((k + 1) % 3) / 2.0) / 100;
-      fill(java.awt.Color.HSBtoRGB(hue - floor(hue), s, b));
-      rect(x + w + 6 + k * 18, y - 1, 16, 11, 2);
+  }
+
+  // the wheel pressed at the mouse: what's to be dragged. False if it isn't on it
+  boolean wheelPressed() {
+    if (!wheelShown() || wheelSat(mouseX, mouseY) > 104) return false;
+    float hue = wheelHue(mouseX, mouseY), sat = wheelSat(mouseX, mouseY), r = WHEEL / 2.0;
+    wheelX0 = mouseX;
+    wheelY0 = mouseY;
+    wheelHue0 = wheelLast = hue;
+    wheelSat0 = min(100, sat);
+    wheelTurn = 0;
+    wheelWas = new float[] { accentFrom, accentSpan, accentIn, accentOut };
+    // how far inside (more than 0) each edge it is, in pixels
+    float round = radians(1) * sat / 100 * r, mid = accentFrom + accentSpan / 2;
+    float along = accentSpan / 2 - abs(shortTurn(hue - mid));
+    boolean first = shortTurn(hue - mid) < 0;
+    float side = accentSpan >= 360 ? 999 : along * round, inner = (sat - accentIn) / 100 * r, outer = (accentOut - sat) / 100 * r;
+    // (an edge is caught from a little outside it, and inside only as far as leaves room to catch the middle)
+    float sideIn = min(4, accentSpan * round / 4), radIn = min(4, (accentOut - accentIn) / 100 * r / 4);
+    if (side < -5 || inner < -5 || outer < -5) {
+      wheelDrag = 1;
+      accentSpan = 16;
+      accentFrom = turned(hue - 8);
+      accentIn = max(0, wheelSat0 - 8);
+      accentOut = min(100, wheelSat0 + 8);
     }
+    else if (side < sideIn) wheelDrag = first ? 3 : 4;
+    else if (inner < radIn && accentIn > 0) wheelDrag = 5;
+    else if (outer < radIn) wheelDrag = 6;
+    else wheelDrag = 2;
+    return true;
+  }
+
+  public void mouseDragged() {
+    if (layerDrag >= 0) {
+      layerDragged();
+      return;
+    }
+    if (wheelDrag == 0 || !wheelShown()) return;
+    float hue = wheelHue(mouseX, mouseY), sat = min(100, wheelSat(mouseX, mouseY));
+    wheelTurn += shortTurn(hue - wheelLast);         // (added up, so it can go more than half way round)
+    wheelLast = hue;
+    float from = wheelWas[0], span = wheelWas[1], in = wheelWas[2], out = wheelWas[3], ds = sat - wheelSat0;
+    if (wheelDrag == 1) {
+      if (dist(mouseX, mouseY, wheelX0, wheelY0) < 4) return;       // (still just a click)
+      span = constrain(abs(wheelTurn), 4, 360);
+      from = wheelTurn < 0 ? wheelHue0 - span : wheelHue0;
+      in = min(sat, wheelSat0);
+      out = max(sat, wheelSat0);
+      if (out - in < 10) {               // (swept round: not too thin a ring)
+        in = constrain((in + out) / 2 - 5, 0, 90);
+        out = in + 10;
+      }
+    }
+    else if (wheelDrag == 2) {
+      from += wheelTurn;
+      ds = constrain(ds, -in, 100 - out);
+      in += ds;
+      out += ds;
+    }
+    else if (wheelDrag == 3) {
+      float end = from + span;
+      span = constrain(span - wheelTurn, 4, 360);
+      from = end - span;
+    }
+    else if (wheelDrag == 4) span = constrain(span + wheelTurn, 4, 360);
+    else if (wheelDrag == 5) in = constrain(in + ds, 0, out - 4);
+    else out = constrain(out + ds, in + 4, 100);
+    accentFrom = turned(from);
+    accentSpan = span;
+    accentIn = in;
+    accentOut = out;
   }
 
   // AUTOMATION's wave for the chosen tool: one whole wave, shortest at the bottom and longest at
@@ -2545,6 +2732,8 @@ public class Panel extends PApplet {
     if (when.equals("moveFolded")) return !WIZARD && moveFolded[toolIndex()];
     if (when.equals("wizardOff")) return !WIZARD;
     if (when.equals("toolOn")) return toolOn();
+    if (when.equals("toolThere")) return !WIZARD || toolOn();
+    if (when.equals("areaSet")) return value(editing + "_inArea") >= 0;
     if (when.equals("wzStart")) return toolOn() && all.get(editing + "_startAt") != null && !erasing() && !editing.equals("copy") && !editing.equals("fill");
     if (when.equals("wzCarry")) return toolOn() && all.get(editing + "_carry") != null && (toolIndex() > 1 || shown("picksUp " + editing));
     if (when.equals("hasColour")) return hasColour();
@@ -2582,11 +2771,11 @@ public class Panel extends PApplet {
     if (when.equals("lineWander")) return value("line_kind") == 0;
     if (when.equals("lineCreases")) return value("line_kind") == 1;
     if (when.equals("creaseLight")) return value("line_creaseSrc") == 0;
-    if (when.equals("pencilSteers")) return value("pencil_kind") < 2;
+    if (when.equals("pencilSteers")) return value("pencil_kind") != 2;
     if (when.equals("pencilFlow")) return value("pencil_kind") == 1;
     if (when.equals("pencilHatch")) return value("pencil_hatch") > 0;
-    if (when.equals("pencilMap")) return value("pencil_kind") < 2 || value("pencil_hatch") > 0;
-    if (when.equals("pencilLevel")) return value("pencil_kind") == 0 || value("pencil_hatch") > 0;
+    if (when.equals("pencilMap")) return value("pencil_kind") < 2 || value("pencil_kind") == 3 && !pencilAreaSet() || value("pencil_hatch") > 0;
+    if (when.equals("pencilLevel")) return value("pencil_kind") == 0 || value("pencil_kind") == 3 && !pencilAreaSet() || value("pencil_hatch") > 0;
     if (when.startsWith("flat ")) return flatPaint(when.substring(5));
     if (when.startsWith("byHand ")) return value(when.substring(7) + "_autoOn") < 0.5;   // AUTOMATION's wave hasn't taken its size over
     if (when.equals("splatDrops")) return round(value("splat_drops")) > 0;
@@ -2660,6 +2849,13 @@ public class Panel extends PApplet {
     return flatPaint(n);
   }
 
+  // whether PENCIL's IN AREA is set to some part of the picture, so "trace the area's edges" has edges
+  // to go round (with All it traces the map's edges, as "trace the edges")
+  boolean pencilAreaSet() {
+    int a = (int) value("pencil_inArea");
+    return a > AREA_ALL && a != AREA_TRI_CENTERS && a != AREA_VERTICES;
+  }
+
   // whether MOVEMENT's "follow the form" steers the chosen tool, as it's set
   boolean formSteers() {
     if (editing.equals("line")) return value("line_kind") == 0;
@@ -2718,26 +2914,61 @@ public class Panel extends PApplet {
     }
   }
 
-  // a green frame, in VIEW's list, round the box of the layer the tool that's on paints on (or scrapes, or
-  // copies to)
+  // a green frame round the box (in column 2) of the layer the tool paints on (or scrapes, or copies to)
   void frameLayer() {
     int L = (int) value(editing + "_layer");
-    if (value(editing + "_on") < 0.5 || L < 0) return;
-    Toggle t = (Toggle) all.get("layerOn" + L);
-    if (!t.isVisible()) return;
-    float[] p = t.getPosition();
+    if (!WIZARD && value(editing + "_on") < 0.5 || L < 0) return;
+    float[] b = block[layerSection[L]];
+    if (b == null) return;
     noFill();
     stroke(doneGreen);
     strokeWeight(3);
-    rect(p[0] - 2.5, p[1] - 2.5, t.getWidth() + 5, t.getHeight() + 5);
+    rect(b[0] - 9.5, b[1] - 1.5, colW - 9, b[2] - b[1] + 3, 9);
     noStroke();
+  }
+
+  // a press on a layer box's title bar: the start of a drag up or down the stack, or a click
+  boolean layerTitlePressed() {
+    for (int i = 0; i < LAYERS; i++) {
+      Row r = layerTitleRow[i];
+      if (r == null || r.y < 0 || mouseY < r.y || mouseY > r.y + r.h || !inBlock(layerSection[i], 0)) continue;
+      layerDrag = i;
+      layerDragY0 = mouseY;
+      layerDragMoved = false;
+      return true;
+    }
+    return false;
+  }
+
+  // the dragged box over another one: it changes places with the one next to it on that side (one
+  // place at a time, each once the painter has made the last). The top of the column is the top of the stack
+  void layerDragged() {
+    if (abs(mouseY - layerDragY0) > 4) layerDragMoved = true;
+    if (!layerDragMoved) return;
+    String now = join(str(layerOrder), " ");
+    if (now.equals(layerSwapSent)) return;          // (the last move isn't made yet)
+    layerSwapSent = "";
+    for (int j = 0; j < LAYERS; j++) {
+      float[] b = block[layerSection[j]];
+      if (j == layerDrag || b == null || mouseY < b[1] || mouseY > b[2]) continue;
+      int from = layerPosition(layerDrag);
+      command("moveLayer " + from + " " + (layerPosition(j) > from ? 1 : -1));
+      layerSwapSent = now;
+      return;
+    }
+  }
+
+  // let go: a click (not moved) shows or hides the layer
+  void layerReleased() {
+    if (!layerDragMoved) ((Toggle) all.get("layerOn" + layerDrag)).toggle();
+    layerDrag = -1;
   }
 
   // where RUN's box starts
   float runTop() {
     float y = height - 36;
     for (int i = 0; i < columns.size(); i++) {
-      if (colBottom.get(i) != 1 || colAt.get(i) != 1) continue;
+      if (colBottom.get(i) != 1 || colAt.get(i) != colAt.get(runColumn)) continue;
       for (Row r : columns.get(i)) if (shown(r.when)) y -= r.h;
     }
     return y;
@@ -2756,46 +2987,102 @@ public class Panel extends PApplet {
       if (colBottom.get(i) != 0) continue;
       for (Row r : columns.get(i)) if (shown(r.when)) used[colAt.get(i)] += r.h;
     }
-    // column 2: AUTOMATION's sliders fold away first, then the tool's settings
-    float autoAll = 0, autoTitles = 0;
+    // column 1: AUTOMATION's sliders fold away if there's no room for them under the rest
+    float autoAll = 0, autoTitles = 0, autoBottom = 0;
     for (Row r : columns.get(autoColumn)) {
       if (!shown(r.when)) continue;
       autoAll += r.h;
       if (!r.autoSetting) autoTitles += r.h;
     }
-    boolean autoFolded = 8 + used[1] + autoAll > runY;
-    toolFolded = 8 + used[1] + autoTitles > runY;
+    float underCol1 = 0;          // (VIEW and the boxes under it)
+    for (int i = 0; i < columns.size(); i++) {
+      if (colBottom.get(i) != 1 || colAt.get(i) != colAt.get(autoColumn)) continue;
+      for (Row r : columns.get(i)) if (shown(r.when)) underCol1 += r.h;
+    }
+    boolean autoFolded = 8 + used[colAt.get(autoColumn)] + underCol1 + autoAll > height - 36;
+    toolFolded = false;
+    autoBottom = autoFolded ? autoTitles : autoAll;
     for (int i = 0; i < columns.size(); i++) {
       float x = 16 + colAt.get(i) * colW, y = 8;
       if (colBottom.get(i) > 0) {
         float total = 0;
         for (Row r : columns.get(i)) if (shown(r.when) && !(autoFolded && r.autoSetting)) total += r.h;
-        y = (colBottom.get(i) == 2 ? runY : height - 36) - total;
+        // (along the bottom: RUN under the steps; AUTOMATION at the very bottom of column 1, VIEW over it)
+        float base = colBottom.get(i) == 2 ? runY : height - 36;
+        if (colBottom.get(i) == 1 && colAt.get(i) == colAt.get(autoColumn)) base -= autoBottom;
+        y = base - total;
         if (colLevel.get(i) >= 0) y = min(y, top[colLevel.get(i)]);
       }
       top[i] = y;
-      for (Row r : columns.get(i)) {
+      if (WIZARD && (i == wzColumn || i == boxColumn)) continue;       // (layoutSteps)
+      for (Row r : stackOrder(i)) {
         boolean rowShown = shown(r.when) && !(toolFolded && r.toolSetting) && !(autoFolded && r.autoSetting);
-        r.y = rowShown ? y : -1;
-        if (rowShown && r.section >= 0) {
-          // the block runs from just inside its header row to just above the next header
-          if (b[r.section] == null) b[r.section] = new float[] { x, y + 4, 0 };
-          b[r.section][2] = y + r.h - 4;
-        }
-        for (int k = 0; k < r.items.size(); k++) {
-          ControllerInterface c = r.items.get(k);
-          if (rowShown && shown(r.itemWhen.get(k))) {
-            c.setPosition(x + r.dx.get(k), y + r.dy.get(k));
-            c.show();
-          } else {
-            if (c instanceof ScrollableList) ((ScrollableList) c).close();
-            c.hide();
-          }
-        }
+        placeRow(r, x, y, rowShown, b);
         if (rowShown) y += r.h;
       }
     }
+    if (WIZARD) layoutSteps(b, runY);
     block = b;
+  }
+
+  // row r put at (x, y), or hidden, and its section's block made to take it in
+  void placeRow(Row r, float x, float y, boolean rowShown, float[][] b) {
+    r.y = rowShown ? y : -1;
+    if (rowShown && r.section >= 0) {
+      // the block runs from just inside its header row to just above the next header
+      if (b[r.section] == null) b[r.section] = new float[] { x, y + 4, 0 };
+      b[r.section][2] = y + r.h - 4;
+    }
+    for (int k = 0; k < r.items.size(); k++) {
+      ControllerInterface c = r.items.get(k);
+      if (rowShown && shown(r.itemWhen.get(k))) {
+        c.setPosition(x + r.dx.get(k), y + r.dy.get(k));
+        c.show();
+      } else {
+        if (c instanceof ScrollableList) ((ScrollableList) c).close();
+        c.hide();
+      }
+    }
+  }
+
+  // column i's rows in the order they're shown: the layer boxes' column as the stack is, the top layer
+  // first; any other as it was made
+  ArrayList<Row> stackOrder(int i) {
+    if (i != layerColumn) return columns.get(i);
+    ArrayList<Row> rows = new ArrayList<Row>();
+    int[] o = layerOrder;
+    for (int p = LAYERS - 1; p >= 0; p--) {
+      for (Row r : columns.get(i)) if (r.section == layerSection[o[p]]) rows.add(r);
+    }
+    return rows;
+  }
+
+  // WIZARD's steps and the tool's settings (shown as columns 3 and 4): each step level with the top of what
+  // goes with it, and the next one under both. bottom: where the steps have to end (RUN's top) - steps that
+  // would go past it stay above it, a little higher than their boxes
+  void layoutSteps(float[][] b, float bottom) {
+    float x2 = 16 + colAt.get(wzColumn) * colW, x3 = 16 + colAt.get(boxColumn) * colW;
+    float y = 8, y2 = 8, left = 0;
+    for (Row r : columns.get(wzColumn)) if (shown(r.when)) left += r.h;
+    for (int g = 0; g < WZ_GROUPS; g++) {
+      y2 = max(y2, min(y, bottom - left));
+      for (Row r : columns.get(wzColumn)) {
+        if (r.group != g) continue;
+        boolean on = shown(r.when);
+        placeRow(r, x2, y2, on, b);
+        if (on) {
+          y2 += r.h;
+          left -= r.h;
+        }
+      }
+      for (Row r : columns.get(boxColumn)) {
+        if (r.group != g) continue;
+        boolean on = shown(r.when);
+        placeRow(r, x3, y, on, b);
+        if (on) y += r.h;
+      }
+      y = max(y, y2);
+    }
   }
 
 
@@ -2812,6 +3099,11 @@ public class Panel extends PApplet {
       }
       else s.put(n, c.getValue());
     }
+    // (the accents' wheel. Hues past 360 come round again: randomAccent)
+    s.put("accentHue_lo", accentFrom);
+    s.put("accentHue_hi", accentFrom + accentSpan);
+    s.put("accentSat_lo", accentIn);
+    s.put("accentSat_hi", accentOut);
     return s;
   }
 
@@ -3135,13 +3427,39 @@ public class Panel extends PApplet {
     put(r, dx, 2);
   }
 
-  // a layer box's title: a shorter header row than header()'s. Returns its section
-  int layerHeader(String text) {
+  // a layer box's title: a shorter header row than header()'s, with its place in the stack on the
+  // left, its name in the middle and the tool last used on it on the right. Returns its section
+  int layerHeader(String text, int i) {
     sections++;
     row(26);
+    layerTitleRow[i] = cur;
+    layerPlaceText[i] = cp5.addTextlabel("place " + i).setText("").setColorValue(color(20));
+    put(layerPlaceText[i], -4, 8);
     Textlabel t = cp5.addTextlabel("header " + text).setText(text).setColorValue(color(20));
-    put(t, -4, 8);
+    put(t, LAYER_MID - textWidth(text) / 2 - 4, 8);
+    layerToolText[i] = cp5.addTextlabel("last tool " + i).setText("").setColorValue(color(20));
+    put(layerToolText[i], LAYER_RIGHT, 8);
+    layerToolItem[i] = cur.items.size() - 1;
     return sections - 1;
+  }
+
+  // the middle and the right edge of a layer box, from where its rows start
+  final float LAYER_MID = 156, LAYER_RIGHT = 310;
+
+  // each layer box's title line: B, B+1 .. up the stack, and the tool last used on it
+  void updateLayerTitles() {
+    for (int i = 0; i < LAYERS; i++) {
+      int p = layerPosition(i), k = layerTool[i];
+      String place = p == 0 ? "B" : "B+" + p;
+      String tool = k >= 0 && k < toolTitles.length ? toolTitles[k] : "";
+      String both = place + "|" + tool;
+      if (both.equals(layerTitleShown[i])) continue;
+      layerTitleShown[i] = both;
+      layerPlaceText[i].setText(place);
+      layerToolText[i].setText(tool);
+      layerTitleRow[i].dx.set(layerToolItem[i], LAYER_RIGHT - textWidth(tool));
+      layoutWanted = true;
+    }
   }
 
   // one of a layer box's small sliders, its caption above it
@@ -3155,12 +3473,17 @@ public class Panel extends PApplet {
   // a range slider: two handles, a low and a high limit (the painter reads name_lo and name_hi)
   void range(String name, String caption, float lo, float hi, float low, float high) {
     row(22);
-    Range r = cp5.addRange(name).setSize(170, 16).setRange(lo, hi);
+    rangeAt(name, caption, lo, hi, low, high, 0, 0, 170);
+  }
+
+  // ... in the current row
+  void rangeAt(String name, String caption, float lo, float hi, float low, float high, float dx, float dy, int w) {
+    Range r = cp5.addRange(name).setSize(w, 16).setRange(lo, hi);
     r.setDecimalPrecision(0);       // first, so the handles' numbers are whole too
     r.setRangeValues(low, high);
     r.setCaptionLabel(caption);
     register(name, r);
-    put(r, 0, 0);
+    put(r, dx, dy);
   }
 
   void colourPicker(String name, String caption, int c) {
@@ -3195,17 +3518,20 @@ public class Panel extends PApplet {
 
   // ---------------------------------------------------- WIZARD: column 2's steps
 
-  // step k: its name, then a pull-down list. Kept out of `all` (not nudged or locked with the rest)
+  // step k's box: its name, then a pull-down list. Kept out of `all` (not nudged or locked with the rest)
   void wzList(int k, String caption, String[] items, String when) {
-    row(30);
+    sections++;
+    wzSection[k] = sections - 1;
+    row(40);
+    cur.group = min(k, WZ_GROUPS - 1);     // (COLOUR FROM and CARRYING are both COLOUR's)
     label(caption, 0);
-    cur.dy.set(0, 7);
+    cur.dy.set(0, 13);
     ScrollableList l = new ClickList(cp5, WZ[k]).setSize(210, 22 + 20 * items.length)
       .setBarHeight(22).setItemHeight(20).addItems(java.util.Arrays.asList(items)).setType(ScrollableList.DROPDOWN);
     l.setCaptionLabel(wzNone[k]);
     l.close();
     lists.add(l);
-    put(l, 110, 4);
+    put(l, 106, 9);
     onlyWhen(when);
     wzLists[k] = l;
     wzItems[k] = items;
@@ -3231,7 +3557,12 @@ public class Panel extends PApplet {
       String t = TOOLS[i];
       int layer = (int) value(editing + "_layer"), area = (int) value(editing + "_inArea");
       setChoice(t + "_layer", layer);
-      if (area >= 0 && (!areaSite(area) || t.equals("splat"))) setChoice(t + "_inArea", area);
+      if (area >= 0 && (!areaSite(area) || t.equals("splat"))) {
+        // (and which side of it, and whether it's clipped: APPLY shows them before there's a tool)
+        setChoice(t + "_areaSide", (int) value(editing + "_areaSide"));
+        all.get(t + "_areaClip").setValue(value(editing + "_areaClip"));
+        setChoice(t + "_inArea", area);
+      }
       editing = t;
       for (String o : TOOLS) if (!o.equals(t) && value(o + "_on") > 0.5) all.get(o + "_on").setValue(0);
       if (value(t + "_on") < 0.5) all.get(t + "_on").setValue(1);

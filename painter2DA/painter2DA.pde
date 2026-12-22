@@ -279,13 +279,14 @@ void startPass() {
 
 // whether the tool now in use, which has just painted, has nothing left to do till CARRY ON: the grid
 // has been all the way (and the lines still being drawn are done), every piece is filled, the outline
-// is drawn or the creases are. The other ways to start go on for ever
+// is drawn, the creases are, or PENCIL has gone round all the area's edges. The other ways to start go on for ever
 boolean passOver() {
   if (tool.equals("fill")) return fillPieces != null && fillOrder.size() > 0 && fillNext > fillOrder.size();
   if (tool.equals("outline")) {
     return outlineX != null && outlineX.length >= 2 && t("loop") < 0.5 && outlinePass >= (int) t("passes");
   }
   if (tool.equals("line") && t("kind") == 1 && creaseX != null && creaseX.length > 0 && creaseLeft == 0) return true;
+  if (tool.equals("pencil") && pencilOnArea && t("startAt") != 3) return pencilRoundOver();
   if (!gridOver) return false;
   if (tool.equals("pencil")) return pencils.isEmpty();
   if (tool.equals("flow")) return flows.isEmpty();
@@ -335,6 +336,7 @@ void paintFrame() {
       if (!areaAllows()) continue;            // IN AREA not chosen yet (the Area tab)
       painted = true;
       gridOver = false;
+      layerTool[L] = i;                       // (shown on the layer's box)
       PGraphics g = layers[L];
       float thick = t("thickness");
       boolean shapes = thick > 0 && shaped(i);      // (the Impasto tab)

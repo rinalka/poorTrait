@@ -16,6 +16,7 @@ boolean gridOver = false;    // the tool painting asked its grid for a spot this
 void restartGrid() {
   gridAt.clear();
   restartFill();       // (and FILL's pieces - the Fill tab)
+  newPencilRound();    // (and PENCIL's round of the area's edges - the Pencil tab)
 }
 
 // The tools (the panel's column 2), in the order they paint. Each has its own settings - its
