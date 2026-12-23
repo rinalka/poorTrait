@@ -937,7 +937,7 @@ public class Panel extends PApplet {
     row(20);
     label("with", 0);
     onlyWhen("on fill");
-    radio("fill_kind", new String[] { "solid colour", "brush", "knife", "texture", "watercolour", "perlin noise", "noise lines" }, 2, 0);
+    radio("fill_kind", new String[] { "solid colour", "brush", "knife", "texture", "watercolour", "perlin noise", "noise lines", "shade" }, 2, 0);
     onlyWhen("on fill");
     toolSlider("rate", "pieces per frame", 0.05, 20, 1);
     toolSlider("blobOver", "spill past the edge", 0, 0.5, 0.06);
@@ -974,6 +974,21 @@ public class Panel extends PApplet {
     onlyWhen("on fill&fillWash");
     toolSlider("drops", "drops round the edge", 0, 20, 2).setDecimalPrecision(0);
     onlyWhen("on fill&fillWash");
+    // (shade: where the light is - it can be off the picture - and how the pieces are shaded)
+    toolSlider("lightX", "light  left  -  right", -0.5, 1.5, 0.15);
+    onlyWhen("on fill&fillShade");
+    toolSlider("lightY", "light  top  -  bottom", -0.5, 1.5, 0.1);
+    onlyWhen("on fill&fillShade");
+    toolSlider("shadeRound", "how rounded", 0, 1, 0.6);
+    onlyWhen("on fill&fillShade");
+    toolSlider("shadeMaps", "follow the depth and curvature maps", 0, 1, 0.5);
+    onlyWhen("on fill&fillShade");
+    toolSlider("shadeContrast", "light - dark contrast", 0, 1, 0.6);
+    onlyWhen("on fill&fillShade");
+    toolSlider("shadeBlotch", "uneven  /  blotchy", 0, 1, 0.4);
+    onlyWhen("on fill&fillShade");
+    toolSlider("shadeGrain", "paper grain", 0, 1, 0.5);
+    onlyWhen("on fill&fillShade");
     toolSlider("noiseSize", "noise size  (pixels)", 5, 400, 60).setDecimalPrecision(0);
     onlyWhen("on fill&fillNoise");
     toolSlider("lines", "lines  (for each 100 x 100 pixels)", 1, 200, 25).setDecimalPrecision(0);
@@ -2792,7 +2807,8 @@ public class Panel extends PApplet {
     if (when.equals("fillKnife")) return value("fill_kind") == 2;
     if (when.equals("fillTex")) return value("fill_kind") == 3;
     if (when.equals("fillWash")) return value("fill_kind") == 4 || value("fill_kind") == 5;   // watercolour and perlin noise
-    if (when.equals("fillNoise")) return value("fill_kind") >= 5;         // perlin noise and noise lines
+    if (when.equals("fillNoise")) return value("fill_kind") == 5 || value("fill_kind") == 6;     // perlin noise and noise lines
+    if (when.equals("fillShade")) return value("fill_kind") == 7;
     if (when.equals("fillNoiseLines")) return value("fill_kind") == 6;
     if (when.equals("fillLines")) return value("fill_kind") == 3 || value("fill_kind") == 6;   // texture and noise lines
     if (when.startsWith("along ")) return value(when.substring(6) + "_along") > 0.5;

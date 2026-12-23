@@ -24,6 +24,14 @@
 //                  touch carry it on
 //   noise lines    thin see-through lines flowing along that same perlin noise, crowding and crossing,
 //                  darker where they pile up - cut to the piece
+//   shade          in greys, as a charcoal drawing of a still life: the piece shaded as a rounded form
+//                  lit by one light ("light left - right" and "top - bottom" place it, off the picture
+//                  too), so it's lit on the side towards the light and dark away from it, with a little
+//                  light reflected back into the dark side near its edge. How rounded it is ("how
+//                  rounded") comes from its shape; the map maker's normal, depth and curvature maps bend
+//                  that ("follow the depth and curvature maps"). Its grey is as light as what COLOUR picks
+//                  up there, on average. Then it's made uneven ("blotchy") and the paper's tooth shows
+//                  through the dark ("paper grain")
 // Solid colour, knife, texture and watercolour are worked out as a picture of the piece (its edge soft by a pixel),
 // put down in one go; the brush is drawn as shapes.
 
@@ -236,6 +244,7 @@ void fillPiece(PGraphics g, int k) {
   else if (kind == 2) knifeFill(img, m, k, p, bx, by, bw / iw, bh / ih);
   else if (kind == 3) textureFill(img, m, k, p, cx, cy, iw / bw);
   else if (kind == 6) noiseLinesFill(img, m, k, p, cx, cy, bx, by, bw / iw);
+  else if (kind == 7) shadeFill(img, m, k, p, cx, cy, bx, by, bw / iw);
   else waterFill(img, m, k, p, cx, cy, kind == 5, bx, by, bw / iw);
   img.updatePixels();
   // (washes that overlap mix, instead of one darkening the other)
@@ -412,6 +421,109 @@ void textureFill(PImage img, float[] m, int k, Paint p, float cx, float cy, floa
     }
   }
   for (int i = 0; i < m.length; i++) img.pixels[i] = round(255 * m[i] * cov[i]) << 24 | rgb;
+}
+
+// shade: piece k in greys, lit by one light (see the top of this tab). (The picture's box is at bx, by,
+// u of the photo's pixels in each of its own)
+void shadeFill(PImage img, float[] m, int k, Paint p, float cx, float cy, float bx, float by, float u) {
+  int iw = img.width, ih = img.height;
+  float S = max(iw, ih);
+  // how light it is: what COLOUR picks up over it, as a grey
+  color c = pieceColour(k, p, cx, cy);
+  float base = constrain((0.3 * red(c) + 0.59 * green(c) + 0.11 * blue(c)) / 255, 0.12, 0.95);
+  float rounded = t("shadeRound"), maps = t("shadeMaps"), contrast = t("shadeContrast");
+  float blotch = t("shadeBlotch"), grain = t("shadeGrain");
+  // its shape as a hill: the piece blurred, highest in its middle, steepest at its edge (worked out on a
+  // margin of nothing round it, so its edges at the box's sides slope down as well)
+  int r = max(1, round(S * (0.04 + 0.12 * rounded)));
+  int pw = iw + 2 * r, ph = ih + 2 * r;
+  float[] pad = new float[pw * ph];
+  for (int j = 0; j < ih; j++) for (int i = 0; i < iw; i++) pad[i + r + (j + r) * pw] = m[i + j * iw];
+  float[] hill = boxBlur(pad, pw, ph, max(1, r / 2));
+  float steep = (0.5 + 3 * rounded) * r;          // (how much the hill's slope tilts the surface)
+  // the light: a spot over the picture, as high above it as the picture is wide
+  float lx = t("lightX") * photo.width, ly = t("lightY") * photo.height, lz = 0.8 * max(photo.width, photo.height);
+  if (normalImg != null) normalImg.loadPixels();
+  float seed = random(1000);
+  for (int j = 0; j < ih; j++) {
+    for (int i = 0; i < iw; i++) {
+      int at = i + j * iw;
+      if (m[at] <= 0) {
+        img.pixels[at] = 0;
+        continue;
+      }
+      float px = bx + (i + 0.5) * u, py = by + (j + 0.5) * u;
+      // which way the surface faces: from the hill's slope ...
+      int q = i + r + (j + r) * pw;
+      float gx = (hill[q + 1] - hill[q - 1]) * 0.5 * steep, gy = (hill[q + pw] - hill[q - pw]) * 0.5 * steep;
+      float nx = -gx, ny = -gy, nz = 1;
+      float len = sqrt(nx * nx + ny * ny + nz * nz);
+      nx /= len; ny /= len; nz /= len;
+      // ... turned towards the normal map's
+      if (maps > 0 && normalImg != null) {
+        float[] mn = normalAt(px, py);
+        nx = lerp(nx, mn[0], maps); ny = lerp(ny, mn[1], maps); nz = lerp(nz, mn[2], maps);
+        len = max(1e-5, sqrt(nx * nx + ny * ny + nz * nz));
+        nx /= len; ny /= len; nz /= len;
+      }
+      // lit by how squarely it faces the light (a little wrapped round, as soft charcoal is) ...
+      float dx = lx - px, dy = ly - py;
+      float dl = sqrt(dx * dx + dy * dy + lz * lz);
+      float facing = (nx * dx + ny * dy + nz * lz) / dl;
+      float lit = constrain((facing + 0.25) / 1.25, 0, 1);
+      // ... with some light thrown back into the dark side, near its edge
+      float rim = 1 - constrain(hill[q] * 2, 0, 1);
+      lit += 0.22 * rim * (1 - lit) * (1 - lit);
+      // the maps: bumps lighter and hollows darker (curvature), the near parts a little lighter (depth)
+      if (maps > 0) {
+        lit += maps * 0.5 * (mapAt(2, px, py) - 0.5);
+        lit += maps * 0.15 * (mapAt(3, px, py) - 0.5);
+      }
+      // its grey: about as light as the piece, from dark in its shadow to light where it's lit
+      float v = base + (lit - 0.55) * (0.3 + 1.2 * contrast);
+      // uneven, blotchy charcoal: soft patches over the whole picture (placed by the photo's pixels)
+      float b1 = noise(seed + px * 0.006, seed + py * 0.006), b2 = noise(seed + 50 + px * 0.025, seed + py * 0.025);
+      v += blotch * (0.32 * (b1 - 0.5) + 0.18 * (b2 - 0.5));
+      v = constrain(v, 0, 1);
+      // the paper's tooth: specks of paper showing through, more in the dark
+      if (grain > 0) {
+        float tooth = shadeTooth(px, py);
+        v = lerp(v, 1, grain * 0.75 * tooth * (1 - v));
+      }
+      int grey = round(255 * constrain(v, 0, 1));
+      img.pixels[at] = round(255 * m[at]) << 24 | grey << 16 | grey << 8 | grey;
+    }
+  }
+}
+
+// the paper's tooth at (x, y) on the photo, 0 .. 1 (1: a raised bit the charcoal skipped) - a fine weave,
+// the same everywhere, so pieces next to each other share it
+float shadeTooth(float x, float y) {
+  float w = sin(x * 0.9 + 2.0 * noise(x * 0.05, y * 0.05)) * sin(y * 0.9 + 2.0 * noise(x * 0.05 + 9, y * 0.05));
+  float fine = (float) (Math.sin(floor(x) * 12.9898 + floor(y) * 78.233) * 43758.5453);
+  fine -= floor(fine);
+  return smoothstep(0.35, 0.95, 0.6 * (w * 0.5 + 0.5) + 0.4 * fine);
+}
+
+// the normal map at (x, y) on the photo, blended between its pixels: which way the surface faces,
+// { right, down, towards us }, of length 1
+float[] normalAt(float x, float y) {
+  PImage p = normalImg;
+  int w = p.width, h = p.height;
+  float mx = constrain((x + 0.5) * w / photo.width - 0.5, 0, w - 1), my = constrain((y + 0.5) * h / photo.height - 0.5, 0, h - 1);
+  int i = (int) mx, j = (int) my, i1 = min(i + 1, w - 1), j1 = min(j + 1, h - 1);
+  float fx = mx - i, fy = my - j;
+  float[] n = new float[3];
+  for (int ch = 0; ch < 3; ch++) {
+    int sh = 16 - 8 * ch;
+    float a = lerp(p.pixels[i + j * w] >> sh & 255, p.pixels[i1 + j * w] >> sh & 255, fx);
+    float b = lerp(p.pixels[i + j1 * w] >> sh & 255, p.pixels[i1 + j1 * w] >> sh & 255, fx);
+    n[ch] = lerp(a, b, fy) / 255 * 2 - 1;
+  }
+  n[1] = -n[1];                      // (green is up; pixels count down)
+  float len = max(1e-5, sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]));
+  n[0] /= len; n[1] /= len; n[2] /= len;
+  return n;
 }
 
 // a watercolour wash over piece k, in one colour: the piece's shape spread out a little (blurred),
