@@ -499,7 +499,7 @@ public class Panel extends PApplet {
     inView = true;
     header("MAPS");
     viewSection = sections - 1;
-    row(9 * 22 + 10);
+    row(10 * 22 + 10);
     mapsRow = cur;
     // PAINTING up on the title line, with a box like the tools' (green "PAINTING" while it's showing,
     // red "VIEWING" while a map is - set in draw()); then two columns: what the map maker made and the
@@ -511,11 +511,13 @@ public class Panel extends PApplet {
       r.getItem(i).setCaptionLabel(i == VIEW_PAINTING ? "PAINTING" : showNames[i]);
     }
     // (once they're all there: each one added lays them all out again)
-    for (int i = 0; i < showNames.length; i++) {
-      boolean left = i < VIEW_MASSES || i == VIEW_FIELD;
-      int line = i == VIEW_FIELD ? VIEW_MASSES - 1 : left ? i - 1 : i < VIEW_FIELD ? i - VIEW_MASSES : i - VIEW_MASSES - 1;
-      r.getItem(i).setPosition(i == VIEW_PAINTING ? 58 : left ? 0 : 158, i == VIEW_PAINTING ? -33 : 22 * line);
-    }
+    // (left: the photo, the photo in the palette's colours, the map maker's and the field; right: the masses,
+    // the mesh, the blobs and the zone)
+    int[] leftOrder = { VIEW_PHOTO, VIEW_PAL_PHOTO, 2, 3, 4, 5, VIEW_FIELD };
+    int[] rightOrder = { VIEW_MASSES, VIEW_PAL_MASSES, VIEW_MESH, VIEW_PAL_MESH, VIEW_MESH_LINES, VIEW_BLOBS, VIEW_PAL_BLOBS, VIEW_ZONE_PHOTO, VIEW_ZONE_PALETTE };
+    r.getItem(VIEW_PAINTING).setPosition(58, -33);
+    for (int k = 0; k < leftOrder.length; k++) r.getItem(leftOrder[k]).setPosition(0, 22 * k);
+    for (int k = 0; k < rightOrder.length; k++) r.getItem(rightOrder[k]).setPosition(158, 22 * k);
     Toggle pt = r.getItem(VIEW_PAINTING);
     pt.setSize(20, 20).setColorBackground(toolOff).setColorForeground(toolOffHover).setColorActive(toolOn);
     pt.getCaptionLabel().setPaddingX(8);
@@ -526,10 +528,10 @@ public class Panel extends PApplet {
     // under the field: SETUP 3's outline in red over whatever's showing (the painting or a map),
     // and the direction field (the Field tab) over it, and how smooth that is
     toggle("viewOutline", "outline  (SETUP 3)", false, 2);
-    cur.dy.set(cur.dy.size() - 1, 6 + 22 * 6);
-    toggle("fieldOverlay", "direction field", false, 2);
     cur.dy.set(cur.dy.size() - 1, 6 + 22 * 7);
-    Slider sm = sliderAt("smoothing", "smoothing", 0, 24, 4, 2, 6 + 22 * 8, 70);
+    toggle("fieldOverlay", "direction field", false, 2);
+    cur.dy.set(cur.dy.size() - 1, 6 + 22 * 8);
+    Slider sm = sliderAt("smoothing", "smoothing", 0, 24, 4, 2, 6 + 22 * 9, 70);
     sm.setNumberOfTickMarks(13).snapToTickMarks(true).showTickMarks(false);
     sm.setTriggerEvent(Slider.RELEASE);          // rebuilding the field takes a moment - only on letting go
 
@@ -819,12 +821,17 @@ public class Panel extends PApplet {
     radio("copyWhat", java.util.Arrays.copyOfRange(showNames, VIEW_PHOTO, showNames.length), 2, 0);
     onlyWhen("on copy");
     // (in VIEW's two groups, side by side)
+    // (left: the photo and the map maker's, then the field and the photo in the palette's colours; right: the
+    // masses and the mesh, then the blobs; the zone's two under those)
     for (int i = 0; i < showNames.length - 1; i++) {
-      boolean field = i + VIEW_PHOTO == VIEW_FIELD;       // ("field" under the map maker's)
-      boolean blobs = i + VIEW_PHOTO == VIEW_BLOBS;       // ("blobs" under the mesh's)
-      boolean zone = i + VIEW_PHOTO >= VIEW_ZONE_PHOTO;  // (the zone's two under those)
-      ((RadioButton) all.get("copyWhat")).getItem(i).setPosition(zone ? (i + VIEW_PHOTO - VIEW_ZONE_PHOTO) * 150 : field ? 0 : blobs ? 150 : i / 5 * 150,
-        zone ? 132 : field || blobs ? 110 : i % 5 * 22);
+      int m = i + VIEW_PHOTO;
+      float px = i / 5 * 150, py = i % 5 * 22;
+      if (m == VIEW_FIELD) { px = 0; py = 110; }
+      if (m == VIEW_PAL_PHOTO) { px = 0; py = 132; }
+      if (m == VIEW_BLOBS) { px = 150; py = 110; }
+      if (m == VIEW_PAL_BLOBS) { px = 150; py = 132; }
+      if (m == VIEW_ZONE_PHOTO || m == VIEW_ZONE_PALETTE) { px = (m - VIEW_ZONE_PHOTO) * 150; py = 154; }
+      ((RadioButton) all.get("copyWhat")).getItem(i).setPosition(px, py);
     }
     // (the grey maps: in shades of one colour)
     row(24);

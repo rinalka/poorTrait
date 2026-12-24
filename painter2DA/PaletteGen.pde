@@ -345,3 +345,114 @@ PImage palettePicture() {
   img.updatePixels();
   return img;
 }
+
+
+// ---------------------------------------------------------------- all of the palette used
+// Colours (in Lab, each with a weight - how much of the picture it is) each given one of the palette's
+// colours (its number): its nearest (lightness counting a little less - or as much as lightWeight says), but shifted so that every palette
+// colour gets at least SPREAD_LEAST of an even share of the picture. Nearest alone ends up using only the
+// few palette colours closest to the photo's; here a colour that's short takes the colours that lose least
+// by moving to it, till it has enough. So each colour still goes where it fits best, and none goes unused
+final float SPREAD_LEAST = 0.5;
+
+int[] spreadOverPalette(float[][] lab, float[] weight, int[] pal) {
+  return spreadOverPalette(lab, weight, pal, 0.6);
+}
+
+int[] spreadOverPalette(float[][] lab, float[] weight, int[] pal, float lightWeight) {
+  int n = lab.length, P = pal.length;
+  float[][] pl = new float[P][3];
+  for (int p = 0; p < P; p++) toLab(pal[p], pl[p]);
+  float[] d = new float[n * P];
+  float total = 0;
+  for (int i = 0; i < n; i++) {
+    total += weight[i];
+    for (int p = 0; p < P; p++) {
+      d[i * P + p] = sqrt(lightWeight * sq(lab[i][0] - pl[p][0]) + sq(lab[i][1] - pl[p][1]) + sq(lab[i][2] - pl[p][2]));
+    }
+  }
+  float least = SPREAD_LEAST * total / P;
+  // first each to its nearest
+  int[] choice = new int[n];
+  float[] share = new float[P];
+  for (int i = 0; i < n; i++) {
+    int best = 0;
+    for (int p = 1; p < P; p++) if (d[i * P + p] < d[i * P + best]) best = p;
+    choice[i] = best;
+    share[best] += weight[i];
+  }
+  // then each colour that's short, the scarcest first, takes the colours that lose least by moving to it -
+  // never from a colour that would be left short itself, and never one another short colour has taken
+  boolean[] taken = new boolean[n];
+  Integer[] order = new Integer[P];
+  for (int p = 0; p < P; p++) order[p] = p;
+  final float[] sh = share;
+  java.util.Arrays.sort(order, (u, v) -> Float.compare(sh[u], sh[v]));
+  for (int p : order) {
+    if (share[p] >= least) continue;
+    Integer[] cand = new Integer[n];
+    int m = 0;
+    for (int i = 0; i < n; i++) if (choice[i] != p && !taken[i]) cand[m++] = i;
+    final int q = p;
+    final int[] ch = choice;
+    java.util.Arrays.sort(cand, 0, m, (u, v) -> Float.compare(d[u * P + q] - d[u * P + ch[u]], d[v * P + q] - d[v * P + ch[v]]));
+    for (int k = 0; k < m && share[p] < least; k++) {
+      int i = cand[k], from = choice[i];
+      if (share[from] - weight[i] < least) continue;
+      share[from] -= weight[i];
+      share[p] += weight[i];
+      choice[i] = p;
+      taken[i] = true;
+    }
+    for (int i = 0; i < n; i++) if (choice[i] == p) taken[i] = true;
+  }
+  return choice;
+}
+
+// VIEW's "photo (palette)": the photo, each pixel in a palette colour - its nearest, spread so every one of
+// them is used (spreadOverPalette). The photo's colours are first gathered into 32 x 32 x 32 boxes (each
+// box's colours averaged), so it's those that are matched. Made again when the palette or the photo changes
+PImage photoPalImg;
+String photoPalFor = "";
+
+PImage photoPalettePicture() {
+  if (photo == null) return null;
+  if (panel.paletteBase.length == 0) panel.newPalette();
+  int[] pal = panel.paletteFinal();
+  if (pal.length == 0) return photo;
+  String key = System.identityHashCode(photo) + " " + java.util.Arrays.toString(pal);
+  if (key.equals(photoPalFor) && photoPalImg != null) return photoPalImg;
+  photo.loadPixels();
+  int B = 32 * 32 * 32;
+  float[] sr = new float[B], sg = new float[B], sb = new float[B], count = new float[B];
+  int[] boxOf = new int[photo.pixels.length];
+  for (int i = 0; i < photo.pixels.length; i++) {
+    int c = photo.pixels[i], r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+    int k = (r >> 3) << 10 | (g >> 3) << 5 | (b >> 3);
+    boxOf[i] = k;
+    sr[k] += r;
+    sg[k] += g;
+    sb[k] += b;
+    count[k]++;
+  }
+  // the boxes in use, as colours to match
+  int[] item = new int[B];
+  int n = 0;
+  for (int k = 0; k < B; k++) item[k] = count[k] > 0 ? n++ : -1;
+  float[][] lab = new float[n][3];
+  float[] weight = new float[n];
+  for (int k = 0; k < B; k++) {
+    if (item[k] < 0) continue;
+    float m = count[k];
+    toLab(0xFF000000 | round(sr[k] / m) << 16 | round(sg[k] / m) << 8 | round(sb[k] / m), lab[item[k]]);
+    weight[item[k]] = m;
+  }
+  int[] choice = spreadOverPalette(lab, weight, pal);
+  PImage img = createImage(photo.width, photo.height, RGB);
+  img.loadPixels();
+  for (int i = 0; i < boxOf.length; i++) img.pixels[i] = pal[choice[item[boxOf[i]]]] | 0xFF000000;
+  img.updatePixels();
+  photoPalImg = img;
+  photoPalFor = key;
+  return img;
+}

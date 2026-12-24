@@ -249,18 +249,18 @@ void drawZone() {
 }
 
 // The zone in colours (ZONE's "shades"): instead of its greys, the masses' colours - their own, from
-// the photo (VIEW's "masses (photo)"), or SETUP 5's palette ("masses (palette)"). Each level left in
-// the zone is given the colour whose brightness (Lab lightness) is nearest its grey's (expanded, with
-// expand on) - but every level a colour of its own, as many different colours (and so areas) as
-// there are levels: they're shared out so the brightnesses, all together, are as near as can be
-// (assignment, the Palette Gen tab), and a level may get its second or third nearest when another
-// needs its nearest more. Both are maps of their own - VIEW's "zone (photo)" and "zone (palette)" -
-// and can be picked up from (COLOUR's pick up) and chosen in (IN AREA's Zone Photo / Zone Palette:
-// each colour of the zone is one of SETUP 5's, through the masses' paint it is, for the strip and PICK
-// ON THE ZONE). Outside the zone: white to see, the photo to pick up from.
+// the photo (VIEW's "masses (photo)"), or SETUP 5's palette ("masses (palette)"). Every one of the 24 is
+// used (spreadOverPalette, the Palette Gen tab): each pixel of the zone gets the colour nearest the
+// brightness (Lab lightness) of its level's grey (expanded, with expand on) - lightness counting most,
+// and the photo's own colour there choosing between colours of much the same lightness - but spread, so
+// that a colour that would hardly be used takes the pixels nearest it till it has its share. So there are
+// as many colours (and areas) as the palette has, however many levels are left. Both are maps of their
+// own - VIEW's "zone (photo)" and "zone (palette)" - and can be picked up from (COLOUR's pick up) and
+// chosen in (IN AREA's Zone Photo / Zone Palette: each colour of the zone is one of SETUP 5's, through the
+// masses' paint it is, for the strip and PICK ON THE ZONE). Outside the zone: white to see, the photo to
+// pick up from.
 final int ZONE_GREYS = 0, ZONE_PHOTO = 1, ZONE_PALETTE = 2;
-int[][] zoneTint = new int[3][];         // [shades][level]: its colour
-int[][] zoneTintPal = new int[3][];      // [shades][level]: the palette colour it is (-1: not left)
+final float ZONE_LIGHT_WEIGHT = 4;       // how much more the lightness counts than the colour, matching the zone's pixels
 int[][] zoneTintPix = new int[3][];      // [shades]: each photo pixel's palette colour, -1 outside the zone
 PImage[] zoneTintView = new PImage[3], zoneTintPick = new PImage[3], zoneTintCopy = new PImage[3];
 String[] zoneTintFor = { "", "", "" };
@@ -291,77 +291,84 @@ boolean makeZoneTint(int shade) {
   }
   String key = zoneFor + " " + java.util.Arrays.toString(cols) + " " + java.util.Arrays.toString(palOf);
   if (key.equals(zoneTintFor[shade])) return true;
-  // the levels left, and each one's brightness and each colour's
-  IntList levels = new IntList();
-  for (int lv = 0; lv < ZONE_LEVELS; lv++) if (zoneLeft[lv]) levels.append(lv);
-  float[] lab = new float[3], levelL = new float[levels.size()], colL = new float[cols.length];
-  for (int i = 0; i < levels.size(); i++) {
-    int lv = levels.get(i), e = zoneExpanded != null ? zoneExpanded[lv] - 1 : lv;
+  // what's matched: each level with each of the photo's colours in it (in boxes, 8 to a channel) - its
+  // lightness the level's grey's, its colour (Lab's a and b) the photo's there, how much of the zone it is
+  int w = photo.width, h = photo.height, B = 512;
+  photo.loadPixels();
+  float[] sr = new float[ZONE_LEVELS * B], sg = new float[ZONE_LEVELS * B], sb = new float[ZONE_LEVELS * B], count = new float[ZONE_LEVELS * B];
+  int[] keyOf = new int[w * h];
+  for (int i = 0; i < w * h; i++) {
+    int lv = zoneGrey[i];
+    if (lv < 0) continue;
+    int c = photo.pixels[i], cr = c >> 16 & 255, cg = c >> 8 & 255, cb = c & 255;
+    int k = lv * B + ((cr >> 5) << 6 | (cg >> 5) << 3 | (cb >> 5));
+    keyOf[i] = k;
+    sr[k] += cr;
+    sg[k] += cg;
+    sb[k] += cb;
+    count[k]++;
+  }
+  float[] levelL = new float[ZONE_LEVELS], lab = new float[3];
+  for (int lv = 0; lv < ZONE_LEVELS; lv++) {
+    int e = zoneExpanded != null ? zoneExpanded[lv] - 1 : lv;
     int g = round(e * 255 / (float) (ZONE_LEVELS - 1));
     toLab(0xFF000000 | g << 16 | g << 8 | g, lab);
-    levelL[i] = lab[0];
+    levelL[lv] = lab[0];
   }
-  for (int j = 0; j < cols.length; j++) {
-    toLab(cols[j], lab);
-    colL[j] = lab[0];
+  int[] item = new int[ZONE_LEVELS * B];
+  int n = 0;
+  for (int k = 0; k < item.length; k++) item[k] = count[k] > 0 ? n++ : -1;
+  float[][] labs = new float[n][3];
+  float[] weight = new float[n];
+  for (int k = 0; k < item.length; k++) {
+    if (item[k] < 0) continue;
+    float m = count[k];
+    toLab(0xFF000000 | round(sr[k] / m) << 16 | round(sg[k] / m) << 8 | round(sb[k] / m), labs[item[k]]);
+    labs[item[k]][0] = levelL[k / B];
+    weight[item[k]] = m;
   }
-  // a colour each, the brightnesses as near as can be (squared: no big misses to save small ones)
-  int n = max(levels.size(), cols.length);
-  double[][] cost = new double[n][n];
-  for (int i = 0; i < levels.size(); i++) {
-    for (int j = 0; j < n; j++) cost[i][j] = j < cols.length ? sq(levelL[i] - colL[j]) : 1e9;
-  }
-  int[] given = levels.size() > 0 ? assignment(cost) : new int[0];
-  int[] tint = new int[ZONE_LEVELS], tintPal = new int[ZONE_LEVELS];
-  java.util.Arrays.fill(tintPal, -1);
-  for (int i = 0; i < levels.size(); i++) {
-    int j = given[i];
-    if (j >= cols.length) {          // (more levels than colours: the nearest, shared)
-      float best = Float.MAX_VALUE;
-      for (int q = 0; q < cols.length; q++) {
-        if (abs(levelL[i] - colL[q]) < best) { best = abs(levelL[i] - colL[q]); j = q; }
-      }
-    }
-    int lv = levels.get(i);
-    tint[lv] = cols[j];
-    tintPal[lv] = palOf != null ? palOf[j] : j;
-  }
+  int[] choice = n > 0 ? spreadOverPalette(labs, weight, cols, ZONE_LIGHT_WEIGHT) : new int[0];
   // its pictures: to see (white outside), to pick up from (the photo outside), to COPY (nothing outside)
-  int w = photo.width, h = photo.height;
   PImage see = createImage(w, h, ARGB), pick = createImage(w, h, ARGB), copy = createImage(w, h, ARGB);
   int[] pix = new int[w * h];
-  photo.loadPixels();
   see.loadPixels();
   pick.loadPixels();
   copy.loadPixels();
+  boolean[] used = new boolean[cols.length];
   for (int i = 0; i < w * h; i++) {
-    int lv = zoneGrey[i];
-    pix[i] = lv < 0 ? -1 : tintPal[lv];
-    see.pixels[i] = lv < 0 ? 0xFFFFFFFF : 0xFF000000 | tint[lv];
-    pick.pixels[i] = lv < 0 ? photo.pixels[i] : 0xFF000000 | tint[lv];
-    copy.pixels[i] = lv < 0 ? 0 : 0xFF000000 | tint[lv];
+    if (zoneGrey[i] < 0) {
+      pix[i] = -1;
+      see.pixels[i] = 0xFFFFFFFF;
+      pick.pixels[i] = photo.pixels[i];
+      copy.pixels[i] = 0;
+      continue;
+    }
+    int j = choice[item[keyOf[i]]], c = 0xFF000000 | cols[j];
+    used[j] = true;
+    pix[i] = palOf != null ? palOf[j] : j;
+    see.pixels[i] = c;
+    pick.pixels[i] = c;
+    copy.pixels[i] = c;
   }
   see.updatePixels();
   pick.updatePixels();
   copy.updatePixels();
-  zoneTint[shade] = tint;
-  zoneTintPal[shade] = tintPal;
   zoneTintPix[shade] = pix;
   zoneTintView[shade] = see;
   zoneTintPick[shade] = pick;
   zoneTintCopy[shade] = copy;
   zoneTintFor[shade] = key;
-  int kinds = 0;
+  int kinds = 0, colours = 0;
   for (int lv = 0; lv < ZONE_LEVELS; lv++) if (zoneLeft[lv]) kinds++;
-  println("zone in " + (shade == ZONE_PHOTO ? "the masses' colours" : "the palette's colours") + ": " + kinds + " levels, " + kinds + " colours");
+  for (boolean u : used) if (u) colours++;
+  println("zone in " + (shade == ZONE_PHOTO ? "the masses' colours" : "the palette's colours") + ": " + kinds + " levels, " + colours + " colours");
   return true;
 }
 
 // pick up from "zone (photo)" / "zone (palette)": the zone's colour at (x, y), the photo outside it
 color zoneTintAt(int shade, float x, float y) {
   if (!zoneTintReady(shade)) return photoAt(x, y);
-  int lv = zoneLevelAt(x, y);
-  return lv < 0 ? photoAt(x, y) : 0xFF000000 | zoneTint[shade][lv];
+  return zoneTintPick[shade].pixels[pixelIndex(constrain(x, 0, photo.width - 1), constrain(y, 0, photo.height - 1))];
 }
 
 // PICK ON THE ZONE: the palette colour the zone is at (x, y), or -1 (outside it, or not ready)

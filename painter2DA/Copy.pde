@@ -17,10 +17,12 @@
 // VIEW's MAPS, in the order of its list (0 is the painting itself)
 // ("field" is last on the list, so older saves' choices stay the same - but shown after "light")
 final int VIEW_PAINTING = 0, VIEW_PHOTO = 1, VIEW_MASSES = 6, VIEW_PAL_MASSES = 7, VIEW_MESH = 8, VIEW_PAL_MESH = 9, VIEW_MESH_LINES = 10, VIEW_FIELD = 11, VIEW_BLOBS = 12;
-final int VIEW_ZONE_PHOTO = 13, VIEW_ZONE_PALETTE = 14, VIEW_LAST = 14;   // (the Zone tab)
-// ("blobs", after "field", is shown after "masses (palette)" - the Blobs tab)
+final int VIEW_ZONE_PHOTO = 13, VIEW_ZONE_PALETTE = 14;   // (the Zone tab)
+final int VIEW_PAL_BLOBS = 15, VIEW_PAL_PHOTO = 16, VIEW_LAST = 16;   // (the Blobs and Palette Gen tabs)
+// (the panel shows them in its own order: "photo (palette)" under "photo", the blobs under the mesh's)
 String[] showNames = { "painting", "photo", "importance", "curvature", "depth", "light",
-  "masses (photo)", "masses (palette)", "mesh (photo)", "mesh (palette)", "mesh (lines)", "field", "blobs", "zone (photo)", "zone (palette)" };
+  "masses (photo)", "masses (palette)", "mesh (photo)", "mesh (palette)", "mesh (lines)", "field", "blobs (photo)", "zone (photo)", "zone (palette)",
+  "blobs (palette)", "photo (palette)" };
 volatile String copyStatus = "";       // what COPY did last, shown by its button
 boolean painted = false;               // there's been painting since the layers were last cleared
 
@@ -35,6 +37,8 @@ PImage mapPicture(int m) {
   if (m == VIEW_MESH_LINES) return meshLines();
   if (m == VIEW_FIELD) return fieldPicture();
   if (m == VIEW_BLOBS) return blobsPicture();
+  if (m == VIEW_PAL_BLOBS) return blobsPalettePicture();
+  if (m == VIEW_PAL_PHOTO) return photoPalettePicture();
   if (m == VIEW_ZONE_PHOTO) return zoneTintReady(ZONE_PHOTO) ? zoneTintView[ZONE_PHOTO] : null;
   if (m == VIEW_ZONE_PALETTE) return zoneTintReady(ZONE_PALETTE) ? zoneTintView[ZONE_PALETTE] : null;
   return maps[m - 1];                  // importance, curvature, depth, light
