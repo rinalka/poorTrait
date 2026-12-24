@@ -73,6 +73,10 @@ public class Panel extends PApplet {
   Button runButton, pauseButton;
   Slider paceSlider;
   Row mapsRow, layerRow;                          // VIEW's MAPS list, and LAYERS' tick boxes
+  Row samplesRow;                                 // SAMPLES' row, with the four photos on it
+  int samplesSection;
+  PImage[] sampleThumbs = new PImage[4];
+  int thumbsVersion = -1;
   int[] layerItem = new int[LAYERS];              // each layer's tick box in layerRow's items
   String shownOrder = "";
   final int LAYER_TOP = 4;                        // how far down that row the layers start
@@ -113,7 +117,7 @@ public class Panel extends PApplet {
   boolean gated = false;              // the rest of the panel is greyed out (not every box done yet, or a map showing)
   HashMap<String, Button> buttons = new HashMap<String, Button>();
   // ... but for these, which work (and show) all the same
-  String[] alwaysButtons = { "saveNow" };
+  String[] alwaysButtons = { "saveNow", "samplesSearch" };
   java.util.HashSet<String> setupGroup = new java.util.HashSet<String>();
   int setupBarSection;                // SETUP DONE: the bar the setup boxes fold away under
   Row setupBarRow;                    // ... its row (WIZARD: under RUN, at the bottom of column 1)
@@ -283,7 +287,7 @@ public class Panel extends PApplet {
   }
 
   public void settings() {
-    size(16 + 2 * colW + STEP_INDENT - 12, 1400);      // (WIZARD: two columns, the second a little wider - its boxes are indented under the steps)
+    size(PANEL_WIDTH, 1400);      // (WIZARD: two columns, the second a little wider - its boxes are indented under the steps: 16 + 2 * colW + STEP_INDENT - 12)
   }
 
   public void setup() {
@@ -294,8 +298,8 @@ public class Panel extends PApplet {
       .getDefaultConfiguration().getDefaultTransform().getScaleX();
     // ... but not off the right of the screen
     java.awt.Rectangle screen = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-    // (WIZARD: at the top right of the screen)
-    if (WIZARD) surface.setLocation(screen.x + screen.width - width - 16, screen.y);
+    // (WIZARD: at the top left of the screen, the output window against its right side - besidePanel)
+    if (WIZARD) surface.setLocation(screen.x - 5, screen.y);       // (its window's invisible left edge off the screen)
     else surface.setLocation(min((int) ((40 + painter2DA.this.width) / scale) + 30, screen.x + screen.width - width - 16), 40);
     textFont(createFont("Arial", 12, true));
     cp5 = new ControlP5(this);
@@ -497,6 +501,16 @@ public class Panel extends PApplet {
     // and under it LAYERS (which layers show), each on its own blue (drawn in draw())
     viewColumn = bottomColumn(0, -1);
     inView = true;
+    // SAMPLES, over MAPS: SEARCH finds photos to fill with (the Samples tab), and the four there are
+    // shown beside it, numbered as FILL's "photo" has them (drawn in draw()). Any time, setup or not
+    sections++;
+    samplesSection = sections - 1;
+    row(66);
+    samplesRow = cur;
+    Textlabel st = cp5.addTextlabel("header SAMPLES").setText("SAMPLES").setColorValue(color(20));
+    put(st, -4, 8);
+    button("samplesSearch", "SEARCH", 0, 72);
+    cur.dy.set(cur.dy.size() - 1, 30);
     header("MAPS");
     viewSection = sections - 1;
     row(10 * 22 + 10);
@@ -743,6 +757,7 @@ public class Panel extends PApplet {
     pauseButton = button("pauseRun", "PAUSE", 122, 90);
     button("saveNow", "SAVE", 222, 66);
     for (int k = 1; k < cur.items.size(); k++) cur.dy.set(k, 11);
+    if (WIZARD) cur.when = "later";      // (WIZARD: shown in a window of its own, under the output window - the RunWindow tab)
 
     // AUTOMATION (the Automation tab), at the very bottom of column 1, under VIEW (if column 1 doesn't leave
     // room for its sliders, they're folded away: see layout(); like VIEW it's hidden while a SETUP box is open). At the top the painting speed (how fast it
@@ -809,7 +824,7 @@ public class Panel extends PApplet {
       wzList(2, "USING TOOL", toolTitles, "");
       wzList(3, "STARTING AT", START_NAMES, "wzStart");
       wzList(4, "COLOUR FROM", PICKUP_NAMES, "toolOn&hasColour");
-      wzList(5, "CARRYING", CARRY_NAMES, "wzCarry");
+      wzList(5, "CARRYING", CARRY_NAMES, "wzCarry&hasColour");
       column();
       boxColumn = columns.size() - 1;
     }
@@ -969,14 +984,25 @@ public class Panel extends PApplet {
     onlyWhen("on fill&fillKnife");
     toolSlider("ragged", "ragged end", 0, 1, 0.5);
     onlyWhen("on fill&fillKnife");
-    radio("fill_tex", new String[] { "cross hatch", "angled lines", "scratches", "waves", "wood grain", "swirls", "scales", "clouds", "bands" }, 3, 0);
+    radio("fill_tex", new String[] { "cross hatch", "angled lines", "scratches", "waves", "wood grain", "swirls", "scales", "clouds", "bands", "photo" }, 3, 0);
     onlyWhen("on fill&fillTex");
+    // (photo: one of the SAMPLES, torn up and pasted down - photoFill)
+    row(26);
+    label("sample", 0);
+    radioAt("fill_photo", new String[] { "1", "2", "3", "4" }, 0, 70, 40);
+    onlyWhen("on fill&tex 9");
+    toolSlider("photoScale", "photo size  (x its own)", 0.1, 3, 1);
+    onlyWhen("on fill&tex 9");
+    toolSlider("photoTear", "torn piece size", 0.15, 1, 0.5);
+    onlyWhen("on fill&tex 9");
+    toolSlider("photoRough", "torn edges", 0, 1, 0.5);
+    onlyWhen("on fill&tex 9");
     toolSlider("spacing", "spacing  (pixels)", 2, 60, 10).setDecimalPrecision(0);
-    onlyWhen("on fill&fillTex");
+    onlyWhen("on fill&fillPattern");
     toolSlider("lineWidth", "line width", 0.5, 8, 1.5);
     onlyWhen("on fill&fillLines");
     toolSlider("angle", "angle  (degrees)", 0, 180, 45).setDecimalPrecision(0);
-    onlyWhen("on fill&fillTex");
+    onlyWhen("on fill&fillPattern");
     // (each pattern's own)
     toolSlider("texWaveH", "wave height  (pixels)", 0, 100, 12).setDecimalPrecision(0);
     onlyWhen("on fill&tex 3");
@@ -996,7 +1022,7 @@ public class Panel extends PApplet {
     onlyWhen("on fill&tex 8");
     // (every pattern: how it's bent, and the hand that draws it)
     toolSlider("texOff", "how far off straight", 0, 1, 0.2);
-    onlyWhen("on fill&fillTex");
+    onlyWhen("on fill&fillPattern");
     toolSlider("texBend", "bend size  (pixels)", 20, 800, 150).setDecimalPrecision(0);
     onlyWhen("on fill&fillTex&tex 0,1,3,4,5,6,7,8");
     toolSlider("texHand", "hand wobble", 0, 1, 0.4);
@@ -1410,6 +1436,12 @@ public class Panel extends PApplet {
       slider(n + "_accentChance", "accent chance", 0, 1, 0);
       onlyWhen("edit " + n + "&picksUp " + n + "&picksColour " + n);
     }
+    // (none of it where there's no colour to pick up: COPY, SCRAPE, FILL's photo)
+    ArrayList<Row> colourRows = columns.get(columns.size() - 1);
+    for (int i = colourFrom; i < colourRows.size(); i++) {
+      Row cr = colourRows.get(i);
+      if (!cr.when.contains("hasColour")) cr.when = cr.when.equals("") ? "hasColour" : cr.when + "&hasColour";
+    }
     // the accent colours: each accent is a new colour, picked at random between these limits. (Shared
     // by every tool, but only shown while the tool chosen makes accents)
     row(WHEEL + 4);                      // (the wheel: drawAccentWheel)
@@ -1504,7 +1536,7 @@ public class Panel extends PApplet {
     for (int i = 0; i < layerSection.length; i++) blockColour[layerSection[i]] = LAYER_COLOURS[i];
     for (int i = 0; i < TOOLS.length; i++) blockColour[toolSection[i]] = TOOL_COLOURS[i];
     blockColour[colourSection] = colourBlue;      // COLOUR (and so COLOUR FROM and CARRYING, wzColours)
-    for (int s : new int[] { viewSection, layersSection, autoSection, recolourSection, lightSection, mergeSection, zoneSection }) blockColour[s] = viewBase;
+    for (int s : new int[] { viewSection, samplesSection, layersSection, autoSection, recolourSection, lightSection, mergeSection, zoneSection }) blockColour[s] = viewBase;
     // (WIZARD) the columns as they're shown: the layer boxes in column 2, the steps (and RUN under them) in
     // column 3 and the tool's settings in column 4
     // Now two columns: the first has the setup boxes (till SETUP's done, and while they're shown again) or
@@ -1625,6 +1657,7 @@ public class Panel extends PApplet {
     drawAccentWheel();
     drawAutoWave();
     drawColourPreview();
+    drawSampleThumbs();
     // a frame round the box of the tool that's on
     int ch = toolSection[max(0, java.util.Arrays.asList(TOOLS).indexOf(editing))];
     if (block[ch] != null && value(editing + "_on") > 0.5) {
@@ -1925,7 +1958,8 @@ public class Panel extends PApplet {
 
   // whether the chosen tool puts paint on (so has COLOUR, and all of ON LAYER)
   boolean hasColour() {
-    return !editing.equals("copy") && !editing.equals("scrape");
+    return !editing.equals("copy") && !editing.equals("scrape")
+      && !(editing.equals("fill") && value("fill_kind") == 3 && value("fill_tex") == TEX_PHOTO);   // (a photo's pasted as it is)
   }
 
   boolean areaPicked() {
@@ -2447,6 +2481,38 @@ public class Panel extends PApplet {
 
   // at the top of COLOUR: a strip of what the tool picks its colours up from, and a mark loaded the way
   // it carries them, each with a line saying what it is
+  // SAMPLES' four photos, beside SEARCH, numbered (an empty box where there isn't one yet)
+  void drawSampleThumbs() {
+    if (block[samplesSection] == null || samplesRow.y < 0) return;
+    if (thumbsVersion != samplesVersion) {
+      thumbsVersion = samplesVersion;
+      for (int i = 0; i < 4; i++) {
+        PImage s = samples[i];
+        if (s == null) { sampleThumbs[i] = null; continue; }
+        PImage c = s.get();
+        if (c.width > c.height) c.resize(54, 0); else c.resize(0, 54);
+        sampleThumbs[i] = c;
+      }
+    }
+    float x0 = block[samplesSection][0] + 86, y0 = samplesRow.y + 6;
+    for (int i = 0; i < 4; i++) {
+      float x = x0 + i * 58;
+      fill(mapsBlue);
+      noStroke();
+      rect(x, y0, 54, 54, 4);
+      PImage c = sampleThumbs[i];
+      if (c != null) image(c, x + (54 - c.width) / 2, y0 + (54 - c.height) / 2);
+      fill(255, 210);
+      rect(x + 1, y0 + 1, 12, 14, 3);
+      fill(20);
+      textSize(11);
+      textAlign(LEFT, TOP);
+      text(str(i + 1), x + 4, y0 + 2);
+    }
+    textAlign(LEFT, BASELINE);
+    textSize(12);
+  }
+
   void drawColourPreview() {
     if (!WIZARD) return;
     PImage a = pickPreview, b = carryPreview;
@@ -2794,16 +2860,8 @@ public class Panel extends PApplet {
       wizardEvent(n, (int) e.getValue());
       return;
     }
-    if (n.equals("runStop") || n.equals("pauseRun")) {
-      String c = n.equals("pauseRun") ? "pause" : isRunning || runWaiting ? "stop" : "run";
-      // while picking on a map: the picking ends, and it's done once the painting's back (see draw())
-      if (picking != PICK_NONE && value("showWhat") == pickMapShown) {
-        picking = PICK_NONE;
-        afterPicking = c;
-      }
-      else command(c);
-    }
-    else if (n.equals("saveNow")) command("save");
+    if (n.equals("runStop") || n.equals("pauseRun") || n.equals("saveNow")) runPressed(n);
+    else if (n.equals("samplesSearch")) openSampleSearch();
     else if (n.equals("scrapeEraseNow")) command("eraseArea");
     else if (n.equals("areaPickMasses")) {
       if (picking == PICK_AREA) areaDone();
@@ -2944,6 +3002,7 @@ public class Panel extends PApplet {
     if (when.equals("fillBrush")) return value("fill_kind") == 1;
     if (when.equals("fillKnife")) return value("fill_kind") == 2;
     if (when.equals("fillTex")) return value("fill_kind") == 3;
+    if (when.equals("fillPattern")) return value("fill_kind") == 3 && value("fill_tex") != TEX_PHOTO;    // texture, drawn in lines
     if (when.startsWith("tex ")) {             // texture's pattern one of these
       int k = (int) value("fill_tex");
       for (String s : when.substring(4).split(",")) if (Integer.parseInt(s.trim()) == k) return value("fill_kind") == 3;
@@ -2953,7 +3012,7 @@ public class Panel extends PApplet {
     if (when.equals("fillNoise")) return value("fill_kind") == 5 || value("fill_kind") == 6;     // perlin noise and noise lines
     if (when.equals("fillShade")) return value("fill_kind") == 7;
     if (when.equals("fillNoiseLines")) return value("fill_kind") == 6;
-    if (when.equals("fillLines")) return value("fill_kind") == 3 || value("fill_kind") == 6;   // texture and noise lines
+    if (when.equals("fillLines")) return shown("fillPattern") || value("fill_kind") == 6;   // texture (not photo) and noise lines
     if (when.startsWith("along ")) return value(when.substring(6) + "_along") > 0.5;
     if (when.startsWith("mix ")) return value(when.substring(4) + "_pickup") == 2 && value(when.substring(4) + "_one") < 0.5;
     if (when.startsWith("picksColour ")) return value(when.substring(12) + "_one") < 0.5;    // (not FLOW's or OUTLINE's "one colour")
@@ -3771,6 +3830,21 @@ public class Panel extends PApplet {
     onlyWhen(when);
     wzLists[k] = l;
     wzItems[k] = items;
+  }
+
+  // RUN, PAUSE or SAVE pressed - here or in RUN's own window (the RunWindow tab)
+  void runPressed(String n) {
+    if (n.equals("saveNow")) {
+      command("save");
+      return;
+    }
+    String c = n.equals("pauseRun") ? "pause" : isRunning || runWaiting ? "stop" : "run";
+    // while picking on a map: the picking ends, and it's done once the painting's back (see draw())
+    if (picking != PICK_NONE && value("showWhat") == pickMapShown) {
+      picking = PICK_NONE;
+      afterPicking = c;
+    }
+    else command(c);
   }
 
   // whether a tool is switched on

@@ -109,14 +109,15 @@ void makeMaps(final java.io.File photoFile, final String name) {
   }).start();
 }
 
-// the output window's size for a picture w x h: windowScale times it, but no bigger than the
-// screen (less room for the title bar and the taskbar). The screen's size is in its scaled units
+// the output window's size for a picture w x h: windowScale times it, but no bigger than the room
+// beside the panel (which is at the top left of the screen, the window against its right side - less
+// room for the window's edges and title bar, and the taskbar). The screen's size is in its scaled units
 // (half the pixels on a screen at 200%); the window's is in pixels
 int[] windowFor(int w, int h) {
   java.awt.GraphicsEnvironment ge = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment();
   double ds = ge.getDefaultScreenDevice().getDefaultConfiguration().getDefaultTransform().getScaleX();
   java.awt.Rectangle screen = ge.getMaximumWindowBounds();
-  float s = min(windowScale, min((float) ((screen.width - 80) * ds) / w, (float) ((screen.height - 130) * ds) / h));
+  float s = min(windowScale, min((float) ((screen.width - PANEL_WIDTH - 24) * ds) / w, (float) ((screen.height - 42) * ds) / h));
   return new int[] { round(w * s), round(h * s) };
 }
 

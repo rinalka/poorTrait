@@ -57,6 +57,54 @@ String[] blendNames = { "normal", "multiply", "screen", "lightest", "darkest", "
 int[] blendModes = { BLEND, MULTIPLY, SCREEN, LIGHTEST, DARKEST, ADD, SUBTRACT };
 
 
+// the panel's width (its window, at the top left of the screen) - the output window goes against its right side
+final int PANEL_WIDTH = 712;
+boolean besidePanel = false;
+
+// the output window put with its top left corner against the panel's top right corner. Windows' windows
+// have invisible edges round them, so it's done once both windows are up: the panel's right side from its
+// window (in the screen's scaled units), the output window's left edge from its own (it's placed in pixels,
+// and its edge's visible part is 2 pixels wide)
+void besidePanel() {
+  besidePanel = true;
+  try {
+    java.awt.Window w = javax.swing.SwingUtilities.getWindowAncestor((java.awt.Component) panel.getSurface().getNative());
+    java.awt.Rectangle b = w.getBounds();
+    java.awt.Insets in = w.getInsets();
+    double ds = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration().getDefaultTransform().getScaleX();
+    int edge = ((com.jogamp.newt.opengl.GLWindow) surface.getNative()).getInsets().getLeftWidth();
+    int x = (int) Math.round(ds * (b.x + b.width - in.right)) - edge + 2;
+    surface.setLocation(x, (int) Math.round(ds * b.y));
+    println("window: the panel is at " + b + " (edges " + in.left + ", " + in.top + ", " + in.right + ", " + in.bottom + ") - the picture at " + x + ", " + b.y);
+  } catch (Exception e) {
+    println("couldn't put the window beside the panel: " + e);
+  }
+}
+
+// RUN's window (the RunWindow tab) under the output window, about the middle of its width - or as low as the
+// screen lets it, over the window's bottom, if there's no room under it. Again whenever the window moves or
+// changes size. (The output window is placed in pixels, RUN's in the screen's scaled units)
+String runPlacedFor = "";
+
+void placeRunWindow() {
+  if (runWindow == null || runWindow.win == null) return;
+  try {
+    com.jogamp.newt.opengl.GLWindow g = (com.jogamp.newt.opengl.GLWindow) surface.getNative();
+    String key = g.getX() + " " + g.getY() + " " + g.getSurfaceWidth() + " " + g.getSurfaceHeight();
+    if (key.equals(runPlacedFor)) return;
+    runPlacedFor = key;
+    java.awt.GraphicsEnvironment ge = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment();
+    double ds = ge.getDefaultScreenDevice().getDefaultConfiguration().getDefaultTransform().getScaleX();
+    java.awt.Rectangle screen = ge.getMaximumWindowBounds();
+    int x = (int) Math.round((g.getX() + g.getSurfaceWidth() / 2.0) / ds) - runWindow.W / 2;
+    int y = (int) Math.round((g.getY() + g.getSurfaceHeight() + g.getInsets().getBottomHeight()) / ds) + 4;
+    y = min(y, screen.y + screen.height - runWindow.H);
+    runWindow.setLocation(x, y);
+  } catch (Exception e) {
+    println("couldn't put RUN under the window: " + e);
+  }
+}
+
 void settings() {
   // the window starts at the first picture's size
   faces = findFaces();
@@ -80,8 +128,9 @@ void settings() {
 void setup() {
   surface.setTitle("painter2DA");
   // Processing can't see the screen size here, so it puts the window off the top left - put it
-  // near the top left instead
-  surface.setLocation(40, 80);
+  // beside where the panel will be (and right against it once it's there: besidePanel). In pixels
+  double ds = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration().getDefaultTransform().getScaleX();
+  surface.setLocation((int) Math.round(ds * PANEL_WIDTH), 0);
   if (faces.length == 0) {
     println("no map folders in " + mapsPath() + " - run the map maker on a photo first");
     exit();
@@ -90,6 +139,7 @@ void setup() {
   loadFace(faces[0], 4);
   panel = new Panel();
   PApplet.runSketch(new String[] { "painter panel" }, panel);
+  runWindow = new RunWindow();          // (RUN, under the output window: the RunWindow tab)
 }
 
 void draw() {
@@ -97,6 +147,9 @@ void draw() {
     background(30);
     return;
   }
+  if (!besidePanel && frameCount > 20) besidePanel();
+  if (besidePanel && frameCount % 30 == 0) placeRunWindow();
+  loadSamples();                        // (SAMPLES: again once new ones are downloaded)
   // take the commands first, then read the panel - a command's control has always changed by
   // the time its command arrives, so this way the command sees the new value
   ArrayList<String> todo = new ArrayList<String>();

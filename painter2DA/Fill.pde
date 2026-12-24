@@ -385,6 +385,10 @@ void knifeFill(PImage img, float[] m, int k, Paint p, float bx, float by, float 
 // it by different amounts; "line weight changes" makes them thicker and thinner along their
 // length (pressing harder and lighter); "breaks" lifts the pen here and there
 void textureFill(PImage img, float[] m, int k, Paint p, float cx, float cy, float per) {
+  if ((int) t("tex") == TEX_PHOTO) {
+    photoFill(img, m, per);
+    return;
+  }
   color c = pieceColour(k, p, cx, cy);
   float tone = t("tone");
   c = tone < 0 ? lerpColor(c, color(0), -tone) : lerpColor(c, color(255), tone);
@@ -470,7 +474,120 @@ void scratchFill(float[] cov, float[] m, int iw, int ih, float gap, float half, 
 }
 
 final int TEX_HATCH = 0, TEX_LINES = 1, TEX_SCRATCH = 2, TEX_WAVES = 3, TEX_WOOD = 4, TEX_SWIRLS = 5,
-  TEX_SCALES = 6, TEX_CLOUDS = 7, TEX_BANDS = 8;
+  TEX_SCALES = 6, TEX_CLOUDS = 7, TEX_BANDS = 8, TEX_PHOTO = 9;
+
+// texture's "photo": the piece covered with one of the SAMPLES (the Samples tab), pasted down as it
+// is (the layer's opacity is the only blending). If the whole photo, turned at random, covers the
+// piece, it goes down in one go; if not it's torn up: pieces of it ("torn piece size" of it across,
+// more or less), each its own way round, their edges ragged ("torn edges"), pasted down at random
+// over what's still bare, till all of it's covered. "photo size" is how big it is on the picture:
+// 1, a pixel of it for each of the photo's. (per: the picture's pixels in one of the photo's)
+void photoFill(PImage img, float[] m, float per) {
+  PImage S = chosenSample();
+  int iw = img.width, ih = img.height;
+  java.util.Arrays.fill(img.pixels, 0);
+  if (S == null) return;
+  S.loadPixels();
+  float q = 1 / (max(0.01, t("photoScale")) * per);      // (the sample's pixels in one of the picture's)
+  float SW = S.width / q, SH = S.height / q;             // (its size in the picture's pixels)
+  float[] A = new float[iw * ih];                         // (how covered each pixel is so far)
+  // the piece's pixels, and its middle
+  IntList in = new IntList();
+  double mx = 0, my = 0;
+  for (int i = 0; i < m.length; i++) if (m[i] > 0.02) {
+    in.append(i);
+    mx += i % iw + 0.5;
+    my += i / iw + 0.5;
+  }
+  if (in.size() == 0) return;
+  mx /= in.size();
+  my /= in.size();
+  // the whole photo, if some way round it covers the piece
+  int step = max(1, in.size() / 6000);
+  for (int tries = 0; tries < 16; tries++) {
+    float th = random(TWO_PI), ca = cos(th), sa = sin(th);
+    boolean fits = true;
+    for (int n = 0; n < in.size() && fits; n += step) {
+      int i = in.get(n);
+      float x = i % iw + 0.5 - (float) mx, y = i / iw + 0.5 - (float) my;
+      fits = abs(x * ca + y * sa) < SW / 2 - 1.5 && abs(-x * sa + y * ca) < SH / 2 - 1.5;
+    }
+    if (fits) {
+      pasteChunk(img, A, S, q, (float) mx, (float) my, th, SW / 2, SH / 2, SW / 2, SH / 2, 0, 0);
+      finishPhoto(img, A, m);
+      return;
+    }
+  }
+  // torn up: a piece at a time, over a bare spot
+  float tear = t("photoTear"), rough = t("photoRough");
+  for (int pieces = 0; pieces < 800; pieces++) {
+    int at = -1;
+    for (int tries = 0; tries < 200 && at < 0; tries++) {
+      int i = in.get((int) random(in.size()));
+      if (m[i] > 0.3 && A[i] < 0.97) at = i;
+    }
+    if (at < 0) {                   // (none found at random: what's left, if anything)
+      IntList bare = new IntList();
+      for (int n = 0; n < in.size(); n++) if (m[in.get(n)] > 0.3 && A[in.get(n)] < 0.97) bare.append(in.get(n));
+      if (bare.size() == 0) break;
+      at = bare.get((int) random(bare.size()));
+    }
+    float a = min(SW / 2, tear * SW / 2 * random(0.7, 1.15)), b = min(SH / 2, tear * SH / 2 * random(0.7, 1.15));
+    float ux = random(a, SW - a), uy = random(b, SH - b);   // (where in the photo it's torn from)
+    float amp = rough * 0.14 * min(a, b);
+    pasteChunk(img, A, S, q, at % iw + 0.5 + random(-0.3, 0.3) * a, at / iw + 0.5 + random(-0.3, 0.3) * b, random(TWO_PI), a, b, ux, uy, amp, random(1000));
+  }
+  finishPhoto(img, A, m);
+}
+
+// a piece 2a x 2b of the sample (its middle ux, uy - in the picture's pixels - in the sample), turned th
+// and put down over (cx, cy), its edges in and out by up to amp; over what's there already
+void pasteChunk(PImage img, float[] A, PImage S, float q, float cx, float cy, float th, float a, float b, float ux, float uy, float amp, float seed) {
+  int iw = img.width, ih = img.height;
+  float ca = cos(th), sa = sin(th), R = sqrt(a * a + b * b) + amp + 2;
+  int sw = S.width, sh = S.height;
+  for (int j = max(0, floor(cy - R)); j <= min(ih - 1, ceil(cy + R)); j++) {
+    for (int i = max(0, floor(cx - R)); i <= min(iw - 1, ceil(cx + R)); i++) {
+      float x = i + 0.5 - cx, y = j + 0.5 - cy;
+      float lx = x * ca + y * sa, ly = -x * sa + y * ca;
+      float d = min(a - abs(lx), b - abs(ly));
+      if (d < -0.5) continue;
+      if (amp > 0) {                // (torn: ragged, each side its own way)
+        float ex = a - abs(lx) - amp * tornEdge(seed + (lx > 0 ? 0 : 300), ly);
+        float ey = b - abs(ly) - amp * tornEdge(seed + (ly > 0 ? 600 : 900), lx);
+        d = min(ex, ey);
+      }
+      float o = constrain(d + 0.5, 0, 1);
+      if (o <= 0) continue;
+      // the sample there, between its pixels
+      float sx = constrain((ux + lx) * q - 0.5, 0, sw - 1), sy = constrain((uy + ly) * q - 0.5, 0, sh - 1);
+      int x0 = (int) sx, y0 = (int) sy, x1 = min(x0 + 1, sw - 1), y1 = min(y0 + 1, sh - 1);
+      float u = sx - x0, v = sy - y0;
+      int c00 = S.pixels[x0 + y0 * sw], c10 = S.pixels[x1 + y0 * sw], c01 = S.pixels[x0 + y1 * sw], c11 = S.pixels[x1 + y1 * sw];
+      int k = i + j * iw;
+      float da = A[k], na = o + da * (1 - o);
+      int dc = img.pixels[k];
+      int rgb = 0;
+      for (int sh8 = 16; sh8 >= 0; sh8 -= 8) {
+        float s = lerp(lerp(c00 >> sh8 & 255, c10 >> sh8 & 255, u), lerp(c01 >> sh8 & 255, c11 >> sh8 & 255, u), v);
+        float c = (s * o + (dc >> sh8 & 255) * da * (1 - o)) / na;
+        rgb |= constrain(round(c), 0, 255) << sh8;
+      }
+      img.pixels[k] = rgb;
+      A[k] = na;
+    }
+  }
+}
+
+// how far in a torn edge comes, 0 - 1, along it
+float tornEdge(float seed, float t) {
+  return 0.55 * noise(seed, t * 0.035) + 0.3 * noise(seed + 50, t * 0.14) + 0.15 * noise(seed + 90, t * 0.5);
+}
+
+// what's covered, cut to the piece
+void finishPhoto(PImage img, float[] A, float[] m) {
+  for (int i = 0; i < m.length; i++) img.pixels[i] = round(255 * A[i] * m[i]) << 24 | img.pixels[i] & 0xFFFFFF;
+}
 
 // a texture's height over a piece W x H (photo pixels), its lines running at angle th:
 //   cross hatch, angled lines   straight across (then bent, as every one is)
