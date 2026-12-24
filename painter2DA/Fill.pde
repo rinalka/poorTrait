@@ -15,7 +15,8 @@
 //   knife          one wide stroke right across the piece, the long way, dragging the paint from where
 //                  it lands over the rest ("drag") - so it mixes things up - in streaks, its far end
 //                  running out ragged
-//   texture        cross hatching, angled lines or scratches, in the piece's colour made darker or lighter
+//   texture        lines drawn as if by hand, in the piece's colour made darker or lighter: cross hatching,
+//                  angled lines, scratches, waves, wood grain, swirls, scales, clouds or bands (textureFill)
 //   watercolour    a wash in the piece's colour: a soft wobbly edge bleeding a little past it, a darker
 //                  rim where the pigment pooled, blotches and blooms inside, the paper's grain. Where
 //                  two pieces' washes overlap, they mix (washDown)
@@ -371,56 +372,254 @@ void knifeFill(PImage img, float[] m, int k, Paint p, float bx, float by, float 
   }
 }
 
-// cross hatching, angled lines or scratches over piece k, in its colour made darker or lighter. (per:
-// the picture's pixels in one of the photo's)
+// texture: lines over piece k, drawn as if by hand, in its colour made darker or lighter (see TexField
+// below for the patterns). (per: the picture's pixels in one of the photo's)
+//
+// Every pattern but scratches is the same thing underneath: a height over the piece, and a line
+// drawn wherever it crosses a whole number of "spacing"s - like the contour lines on a map, so the
+// lines never cross, crowd where it's steep and open out where it's gentle, and where the height
+// jumps (the seam between two scales, two bands, two clouds) a line runs along the jump. The
+// pattern makes the height; then, for every one, "how far off straight" bends it in big slow
+// curves ("bend size" across), and the hand: "hand wobble" makes each line waver on its own and
+// the gaps between them uneven, and the lines stop short of the piece's edge or run a little past
+// it by different amounts; "line weight changes" makes them thicker and thinner along their
+// length (pressing harder and lighter); "breaks" lifts the pen here and there
 void textureFill(PImage img, float[] m, int k, Paint p, float cx, float cy, float per) {
   color c = pieceColour(k, p, cx, cy);
   float tone = t("tone");
   c = tone < 0 ? lerpColor(c, color(0), -tone) : lerpColor(c, color(255), tone);
   int rgb = c & 0xFFFFFF;
   int iw = img.width, ih = img.height;
-  float gap = max(1.5, t("spacing") * per), half = max(0.3, t("lineWidth") * per / 2);
+  float gap = max(1.5 / per, t("spacing"));             // (in the photo's pixels)
+  float half = max(0.3, t("lineWidth") * per / 2);      // (in the picture's)
   float th = radians(t("angle")) + random(-0.08, 0.08);
   float[] cov = new float[iw * ih];
   int kind = (int) t("tex");
-  float seed = random(1000), shift = random(gap);
-  if (kind < 2) {
-    // straight lines across it, gap apart, each wavering a little; cross hatching: a second lot at right angles
-    for (int pass = 0; pass < (kind == 0 ? 2 : 1); pass++) {
-      float a = th + pass * HALF_PI, ca = cos(a), sa = sin(a);
-      for (int j = 0; j < ih; j++) {
-        for (int i = 0; i < iw; i++) {
-          float along = -i * sa + j * ca;
-          float d = i * ca + j * sa + shift + (noise(seed + pass * 10, along * 0.01) - 0.5) * gap * 0.4;
-          float off = abs(d - gap * round(d / gap));
-          float o = constrain(half + 0.5 - off, 0, 1);
+  if (kind == TEX_SCRATCH) {
+    scratchFill(cov, m, iw, ih, gap * per, half, th);
+  } else {
+    float[] edge = boxBlur(m, iw, ih, max(1, round(gap * per * 0.5)));    // (for where lines stop)
+    for (int pass = 0; pass < (kind == TEX_HATCH ? 2 : 1); pass++) {
+      // (cross hatching's second lot not quite at right angles, as a hand does it)
+      float a = th + (pass == 0 ? 0 : HALF_PI + random(-0.12, 0.12) * (0.3 + t("texHand")));
+      TexField F = new TexField(kind, a, gap, iw / per, ih / per);
+      texLines(cov, F, edge, iw, ih, per, gap, half);
+    }
+  }
+  for (int i = 0; i < m.length; i++) img.pixels[i] = round(255 * m[i] * cov[i]) << 24 | rgb;
+}
+
+// the lines of field F into cov (0 - 1 of each pixel inked)
+void texLines(float[] cov, TexField F, float[] edge, int iw, int ih, float per, float gap, float half) {
+  float hand = t("texHand"), pressure = t("texPressure"), breaks = t("texBreaks");
+  float[] f = new float[iw * ih], along = new float[iw * ih];
+  for (int j = 0; j < ih; j++) for (int i = 0; i < iw; i++) {
+    f[i + j * iw] = F.at((i + 0.5) / per, (j + 0.5) / per);
+    along[i + j * iw] = F.along;
+  }
+  float s1 = random(1000), s2 = random(1000), s3 = random(1000), s4 = random(1000), s5 = random(1000);
+  float brk = breaks <= 0 ? -1 : 0.22 + 0.3 * breaks;
+  for (int j = 0; j < ih; j++) for (int i = 0; i < iw; i++) {
+    int q = i + j * iw;
+    if (edge[q] <= 0.02) continue;
+    // how steep it is here (photo pixels of height for each of the picture's)
+    float gx = (f[min(i + 1, iw - 1) + j * iw] - f[max(i - 1, 0) + j * iw]) / (min(i + 1, iw - 1) - max(i - 1, 0));
+    float gy = (f[i + min(j + 1, ih - 1) * iw] - f[i + max(j - 1, 0) * iw]) / (min(j + 1, ih - 1) - max(j - 1, 0));
+    float steep = max(1e-4, sqrt(gx * gx + gy * gy));
+    float ph = f[q] / gap;
+    float n = round(ph), a = along[q];
+    // the hand: each line a little off where it should be, and wavering along its length
+    ph += hand * (0.24 * (noise(n * 0.61, s1) - 0.5) + 0.32 * (noise(a * 0.02, n * 0.37 + s2) - 0.5));
+    float d = abs(ph - round(ph)) * gap / steep;          // (how far from the line, in the picture's pixels)
+    float w = max(0.45, half * (1 + pressure * 1.5 * (noise(a * 0.012, n * 0.53 + s3) - 0.5)));
+    float o = constrain(w + 0.5 - d, 0, 1);
+    if (o <= 0) continue;
+    if (brk > 0) o *= smoothstep(brk - 0.03, brk + 0.03, noise(a * 0.035, round(ph) * 0.71 + s4));
+    // where it stops near the edge: each line its own way in or out
+    float e = 0.5 + hand * 0.7 * (noise(round(ph) * 0.83, s5) - 0.5);
+    o *= smoothstep(e - 0.06, e + 0.06, edge[q]);
+    o *= 1 - 0.25 * hand * random(1);                   // (the ink not quite even)
+    cov[q] = max(cov[q], o);
+  }
+}
+
+// scratches: short strokes, near the angle, all over it - about one per gap x gap x 3 - each a little
+// bent ("how far off straight") and thinning to its ends. (gap and half in the picture's pixels)
+void scratchFill(float[] cov, float[] m, int iw, int ih, float gap, float half, float th) {
+  int count = round(iw * ih / (gap * gap * 3));
+  float bend = t("texOff");
+  for (int s = 0; s < count; s++) {
+    float x = random(iw), y = random(ih);
+    if (m[constrain((int) x, 0, iw - 1) + constrain((int) y, 0, ih - 1) * iw] <= 0) continue;
+    float a = th + random(-0.5, 0.5), len = gap * random(1.5, 6), w = half * random(0.5, 1.2);
+    float dx = cos(a), dy = sin(a), curve = bend * random(-0.6, 0.6) / len;
+    for (float d = -len / 2; d <= len / 2; d += 0.5) {
+      float fade = 1 - pow(abs(d) / (len / 2), 3);
+      float side = curve * d * d;
+      float px = x + dx * d - dy * side, py = y + dy * d + dx * side, r = w * fade;
+      for (int j = floor(py - r - 1); j <= ceil(py + r + 1); j++) {
+        if (j < 0 || j >= ih) continue;
+        for (int i = floor(px - r - 1); i <= ceil(px + r + 1); i++) {
+          if (i < 0 || i >= iw) continue;
+          float o = constrain(r + 0.5 - dist(i + 0.5, j + 0.5, px, py), 0, 1);
           cov[i + j * iw] = max(cov[i + j * iw], o);
         }
       }
     }
-  } else {
-    // scratches: short straight strokes, near the angle, all over it - about one per gap x gap x 3
-    int count = round(iw * ih / (gap * gap * 3));
-    for (int s = 0; s < count; s++) {
-      float x = random(iw), y = random(ih);
-      if (m[constrain((int) x, 0, iw - 1) + constrain((int) y, 0, ih - 1) * iw] <= 0) continue;
-      float a = th + random(-0.5, 0.5), len = gap * random(1.5, 6), w = half * random(0.5, 1.2);
-      float dx = cos(a), dy = sin(a);
-      for (float d = -len / 2; d <= len / 2; d += 0.5) {
-        float fade = 1 - pow(abs(d) / (len / 2), 3);       // (thinning to its ends)
-        float px = x + dx * d, py = y + dy * d, r = w * fade;
-        for (int j = floor(py - r - 1); j <= ceil(py + r + 1); j++) {
-          if (j < 0 || j >= ih) continue;
-          for (int i = floor(px - r - 1); i <= ceil(px + r + 1); i++) {
-            if (i < 0 || i >= iw) continue;
-            float o = constrain(r + 0.5 - dist(i + 0.5, j + 0.5, px, py), 0, 1);
-            cov[i + j * iw] = max(cov[i + j * iw], o);
-          }
-        }
+  }
+}
+
+final int TEX_HATCH = 0, TEX_LINES = 1, TEX_SCRATCH = 2, TEX_WAVES = 3, TEX_WOOD = 4, TEX_SWIRLS = 5,
+  TEX_SCALES = 6, TEX_CLOUDS = 7, TEX_BANDS = 8;
+
+// a texture's height over a piece W x H (photo pixels), its lines running at angle th:
+//   cross hatch, angled lines   straight across (then bent, as every one is)
+//   waves        a sine wave ("wave height", "wave length"), the lines all rising and falling together
+//   wood grain   the lines parting round knots - long ovals they go round, some closing into eyes ("knots")
+//   swirls       the lines twisted round a few spots ("swirls", "swirl size", "twist"), into curls
+//   scales       rows of overlapping leaf shapes ("size"), the lines in each running its length and
+//                drawing together at its tips
+//   clouds       rows of overlapping arches ("size"), each its own nest of arcs
+//   bands        the piece cut into patches ("size") with their own direction ("directions vary"),
+//                a seam between them - locks of hair, ribbons, the bands of a wave
+class TexField {
+  int kind;
+  float ca, sa, gap, W, H, seed;
+  float bend, off, hand, cell;
+  float waveH, waveL, wavePhase;
+  float[] kx, ky, kla, klb, kh;          // knots: where, how long and wide, how high
+  float[] sx, sy, sr, stw;               // swirls: where, how wide, how far round
+  float[] vx, vy, vca, vsa, voff;        // bands' patches: their middles, directions and heights
+  float along;                           // (after at(): how far along the lines the spot is)
+
+  TexField(int kind, float th, float gap, float W, float H) {
+    this.kind = kind;
+    this.gap = gap;
+    this.W = W;
+    this.H = H;
+    ca = cos(th);
+    sa = sin(th);
+    seed = random(1000);
+    bend = t("texBend");
+    off = t("texOff");
+    hand = t("texHand");
+    cell = t("texCell");
+    waveH = t("texWaveH");
+    waveL = t("texWaveL");
+    wavePhase = random(TWO_PI);
+    if (kind == TEX_WOOD) {
+      int n = round(t("texKnots") * W * H / (gap * gap * 60));
+      kx = new float[n]; ky = new float[n]; kla = new float[n]; klb = new float[n]; kh = new float[n];
+      for (int i = 0; i < n; i++) {
+        kx[i] = random(-0.1, 1.1) * W - W / 2;
+        ky[i] = random(-0.1, 1.1) * H - H / 2;
+        kla[i] = gap * random(2.5, 7);
+        klb[i] = gap * random(0.8, 2.2);
+        kh[i] = gap * random(1.2, 3.5) * (random(1) < 0.5 ? -1 : 1);
+      }
+    }
+    if (kind == TEX_SWIRLS) {
+      int n = max(1, round(t("texSwirls")));
+      sx = new float[n]; sy = new float[n]; sr = new float[n]; stw = new float[n];
+      for (int i = 0; i < n; i++) {
+        sx[i] = n == 1 ? W * random(0.4, 0.6) : random(W);
+        sy[i] = n == 1 ? H * random(0.4, 0.6) : random(H);
+        sr[i] = t("texSwirlSize") * max(W, H) * random(0.7, 1.3);
+        stw[i] = t("texTwist") * TWO_PI * random(0.8, 1.2) * (random(1) < 0.5 ? -1 : 1);
+      }
+    }
+    if (kind == TEX_BANDS) {
+      int n = constrain(round(W * H / (cell * cell)), 2, 300);
+      float spread = t("texSpread");
+      vx = new float[n]; vy = new float[n]; vca = new float[n]; vsa = new float[n]; voff = new float[n];
+      for (int i = 0; i < n; i++) {
+        vx[i] = random(W);
+        vy[i] = random(H);
+        float a = th + spread * random(-1, 1) * HALF_PI * 0.9;
+        vca[i] = cos(a);
+        vsa[i] = sin(a);
+        voff[i] = random(1000) * gap + 0.37 * gap;
       }
     }
   }
-  for (int i = 0; i < m.length; i++) img.pixels[i] = round(255 * m[i] * cov[i]) << 24 | rgb;
+
+  float at(float X, float Y) {
+    if (kind == TEX_SWIRLS) {
+      // twisted round each swirl's middle - most at the middle, none far from it
+      for (int i = 0; i < sx.length; i++) {
+        float dx = X - sx[i], dy = Y - sy[i];
+        float psi = stw[i] * exp(-(dx * dx + dy * dy) / (sr[i] * sr[i]));
+        float cs = cos(psi), sn = sin(psi);
+        X = sx[i] + dx * cs - dy * sn;
+        Y = sy[i] + dx * sn + dy * cs;
+      }
+    }
+    // big slow bends, and the hand's small wander (the same for lines next to each other)
+    float bx = noise(X / bend + seed, Y / bend) - 0.5 + 0.5 * (noise(X * 2.3 / bend, Y * 2.3 / bend + seed) - 0.5);
+    float warp = off * bend * 0.9 * bx;
+    float wob = hand * gap * 0.35 * (noise(X / 14 + seed, Y / 14 + 50) - 0.5);
+    float x = X - W / 2, y = Y - H / 2;
+    float a = x * ca + y * sa, b = -x * sa + y * ca;
+    along = a;
+    float v = b;
+    if (kind == TEX_WAVES) v = b + waveH * sin(TWO_PI * a / waveL + wavePhase) * (0.8 + 0.4 * noise(a / (waveL * 3), seed));
+    else if (kind == TEX_WOOD) {
+      for (int i = 0; i < kx.length; i++) {
+        float ka = kx[i] * ca + ky[i] * sa, kb = -kx[i] * sa + ky[i] * ca;
+        float da = (a - ka) / kla[i], db = (b - kb) / klb[i];
+        float e = da * da + db * db;
+        if (e < 9) v += kh[i] * exp(-e);
+      }
+    } else if (kind == TEX_SCALES) v = scales(a + warp * 0.3, b + warp * 0.5);
+    else if (kind == TEX_CLOUDS) v = clouds(a + warp * 0.3, b + warp * 0.5);
+    else if (kind == TEX_BANDS) {
+      // the nearest patch - they're long the way the lines go, and their edges are bent too - its
+      // lines its own way
+      float px = X + warp * 0.8, py = Y + warp * 0.8;
+      int best = 0;
+      float bd = Float.MAX_VALUE;
+      for (int i = 0; i < vx.length; i++) {
+        float dx = px - vx[i], dy = py - vy[i];
+        float dd = sq((dx * ca + dy * sa) / 2.5) + sq(-dx * sa + dy * ca);
+        if (dd < bd) { bd = dd; best = i; }
+      }
+      along = x * vca[best] + y * vsa[best];
+      v = -x * vsa[best] + y * vca[best] + voff[best];
+    }
+    return v + warp + wob;
+  }
+
+  // scales: rows of leaf shapes, each row half a leaf along from the last and overlapping the one
+  // before it; inside a leaf its lines run its length, drawing together at the tips
+  float scales(float a, float b) {
+    float L = cell * 2.4, Hh = cell * 0.7;
+    int r0 = floor(b / Hh);
+    for (int r = r0 + 1; r >= r0 - 1; r--) {           // (the lower rows lie over the ones above)
+      float sh = (r & 1) == 0 ? 0 : L / 2;
+      float aa = a + sh;
+      int cI = floor(aa / L);
+      float u = (aa - cI * L) / L * 2 - 1;              // -1 .. 1 along the leaf
+      float vn = (b - r * Hh) / Hh;                     // across, in rows
+      float wide = 1 - u * u;
+      if (abs(vn) <= wide) return vn * Hh * 0.55 / max(0.03, wide) + (r * 7919 + cI * 104729) % 9973 * gap * 1.37;
+    }
+    return b;
+  }
+
+  // clouds: rows of arches, each row half an arch along from the last; each arch a nest of arcs round the
+  // middle of its foot, the nearer rows over the ones behind
+  float clouds(float a, float b) {
+    float Wc = cell * 1.6, Hr = cell * 0.6;
+    int r0 = floor(b / Hr);
+    for (int r = r0 + 2; r >= r0 - 1; r--) {        // (the nearer rows, lower down, first)
+      float sh = (r & 1) == 0 ? 0 : Wc / 2;
+      int cI = floor((a + sh) / Wc);
+      float mx = (cI + 0.5) * Wc - sh, my = (r + 1) * Hr;
+      float d = dist(a, b, mx, my);
+      if (d <= Wc * 0.62 && b <= my) return d + (r * 7919 + cI * 104729) % 9973 * gap * 1.37;
+    }
+    return b;
+  }
 }
 
 // shade: piece k in greys, lit by one light (see the top of this tab). (The picture's box is at bx, by,

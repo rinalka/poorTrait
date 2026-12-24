@@ -24,6 +24,7 @@ void paintScrapes() {
   int n = countFor(t("rate"));
   if (n == 0) return;
   layerTool[L] = T_SCRAPE;                // (shown on the layer's box)
+  layerToolKind[L] = toolKind(T_SCRAPE);
   if (scrapeMask == null || scrapeMask.width != photo.width || scrapeMask.height != photo.height) {
     scrapeMask = createGraphics(photo.width, photo.height, P2D);
   }

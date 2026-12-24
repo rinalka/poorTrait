@@ -123,6 +123,7 @@ void draw() {
 
   if (panel.setupComplete()) layersReady();     // from then on the window shows them, white to start with
   lookForPaint();            // (for VIEW's list)
+  updateColourPreview();     // (the pictures at the top of the panel's COLOUR box - the ColourPreview tab)
   composite();               // the layers into one picture, every frame - layer settings can change any time
   draw2D();
 
@@ -261,6 +262,7 @@ void resetTools() {
   pencils.clear();
   flows.clear();
   outlineRestart = true;
+  drawRestart = true;
   spongePaint = 0;
   composite();
   markCount = 0;
@@ -274,6 +276,7 @@ void startPass() {
   passFinished = false;
   restartGrid();
   if (outlinePass >= (int) v("outline_passes")) outlineRestart = true;
+  if (drawPass >= (int) v("draw_passes")) drawRestart = true;
   if (creaseX != null && creaseLeft == 0) resetCreases();
 }
 
@@ -285,6 +288,7 @@ boolean passOver() {
   if (tool.equals("outline")) {
     return outlineX != null && outlineX.length >= 2 && t("loop") < 0.5 && outlinePass >= (int) t("passes");
   }
+  if (tool.equals("draw")) return drawingOver();
   if (tool.equals("line") && t("kind") == 1 && creaseX != null && creaseX.length > 0 && creaseLeft == 0) return true;
   if (tool.equals("pencil") && pencilOnArea && t("startAt") != 3) return pencilRoundOver();
   if (!gridOver) return false;
@@ -337,6 +341,7 @@ void paintFrame() {
       painted = true;
       gridOver = false;
       layerTool[L] = i;                       // (shown on the layer's box)
+      layerToolKind[L] = toolKind(i);
       PGraphics g = layers[L];
       float thick = t("thickness");
       boolean shapes = thick > 0 && shaped(i);      // (the Impasto tab)
@@ -344,6 +349,7 @@ void paintFrame() {
       else if (thick > 0) snapLayer(g);
       boolean clip = areaClipping();          // IN AREA (the Area tab)
       if (clip) areaSnapLayer(g);
+      wetBegin(i, L, thick > 0);              // a wet layer (the Wet tab)
       g.beginDraw();
       g.blendMode(blendModes[constrain((int) t("blend"), 0, blendModes.length - 1)]);
       if (i <= 1) {
@@ -355,6 +361,7 @@ void paintFrame() {
       else if (TOOLS[i].equals("pencil")) paintPencils(g);
       else if (TOOLS[i].equals("flow")) paintFlows(g);
       else if (TOOLS[i].equals("outline")) paintOutline(g);
+      else if (TOOLS[i].equals("draw")) paintDrawing(g);
       else if (TOOLS[i].equals("fill")) paintFills(g);
       else paintSponges(g);
       g.blendMode(BLEND);
@@ -362,6 +369,7 @@ void paintFrame() {
       if (clip) areaClip(g);
       if (shapes) addShapes(L, thick);
       else if (thick > 0) addHeight(L, thick);
+      wetEnd(L);
       if (layerEmpty[L]) layerChanged[L] = true;
       if (passOver()) over++;
     }

@@ -78,14 +78,13 @@ public class Panel extends PApplet {
   final int LAYER_TOP = 4;                        // how far down that row the layers start
   // the tools' boxes, in the order of TOOLS: the brushes, sponge and splatter purples, the lines blues, and
   // SCRAPE and COPY alike
-  int[] TOOL_COLOURS = { 0xFFD8C8EE, 0xFFCCB9E7, 0xFFB29AD6, 0xFFC3D8F0, 0xFFB3CDEA, 0xFFA5C2E2, 0xFF91B3D8, 0xFFC1ABE0, 0xFFBCA6DA, 0xFFCFABA2, 0xFFCFABA2 };
+  int[] TOOL_COLOURS = { 0xFFD8C8EE, 0xFFCCB9E7, 0xFFB29AD6, 0xFFC3D8F0, 0xFFB3CDEA, 0xFFA5C2E2, 0xFF91B3D8, 0xFF82A6CE, 0xFFC1ABE0, 0xFFBCA6DA, 0xFFCFABA2, 0xFFCFABA2 };
   int viewBase = 0xFFDCE6F2, mapsBlue = 0xFF9FC1E8, layersBlue = 0xFFC3DAF3;   // VIEW, and its two columns
   int[] layerSection = new int[LAYERS];         // each layer's box
   // its title line: its place in the stack (B at the bottom, B+1 .. B+6 up), its name in the middle,
   // and the tool that last painted on it, on the right (that one's moved as its width changes)
-  Textlabel[] layerPlaceText = new Textlabel[LAYERS], layerToolText = new Textlabel[LAYERS];
+  Textlabel[] layerToolText = new Textlabel[LAYERS];
   Row[] layerTitleRow = new Row[LAYERS];
-  int[] layerToolItem = new int[LAYERS];
   String[] layerTitleShown = new String[LAYERS];
   // their colours: reds, LAYER 1 the lightest to LAYER B the darkest
   // a layer box's colour shows how the layer is: its own mild red while it's empty, a soft green once
@@ -251,7 +250,9 @@ public class Panel extends PApplet {
   boolean inTools = false;   // ... and the rows being made are its settings
   boolean toolFolded = false;         // there's no room for the chosen tool's settings: AUTOMATION is open
   Textlabel moveHeader, colourHeader, applyHeader;
-  int applySection, moveSection;      // APPLY's and MOVEMENT's colour blocks
+  int applySection, moveSection, colourSection;      // APPLY's, MOVEMENT's and COLOUR's colour blocks
+  int colourBlue = 0xFFB4CCEA;          // COLOUR's block, and COLOUR FROM's and CARRYING's
+  int layerTitleRed = 0xFFFEF3F2;      // the title bar of each layer box (lighter than layer 1's red)
   boolean[] moveFolded = new boolean[TOOLS.length];   // each tool's MOVEMENT: folded, by clicking its title
   boolean movePressed = false;        // its title has been pressed (it folds or opens on letting go)
   Textlabel moveText;                 // what's chosen in it, while it's folded
@@ -259,6 +260,7 @@ public class Panel extends PApplet {
   boolean applyPressed = false;       // its title has been pressed (it opens or closes on letting go)
   volatile boolean layerClicked = false;   // a layer or an area's been clicked: APPLY may close on letting go
   Row autoWave;              // the row AUTOMATION's wave is drawn in
+  Row pickRow, carryRow;     // the rows COLOUR FROM's and CARRYING's pictures are drawn in
   int viewColumn;
   int autoColumn;            // AUTOMATION, along the bottom of column 2 above RUN            // the column along the bottom of column 1: AUTOMATION, then VIEW
 
@@ -364,7 +366,7 @@ public class Panel extends PApplet {
     setupContent(S_OUTL);
     // a face (its parts, from parts.png and the landmarks) or the objects (objects.png) - only
     // the chosen one's options show
-    radio("outline_kind", new String[] { "face", "objects" }, 2, 0);
+    radio("outline_kind", OUTLINE_KINDS, 2, 0);
     row(24);
     toggle("outline_sil", "silhouette", true, 0);
     toggle("outline_hair", "hairline", true, 100);
@@ -850,6 +852,7 @@ public class Panel extends PApplet {
     toolSlider("taper", "pointed end", 0, 1, 1);
     toolSlider("curving", "bend along the form", 0, 1, 0.5);
     onlyWhen("on brush&follows brush");      // (no following, no bending)
+    wetSliders();
 
     toolBox(1, false);
     toolSlider("perFrame", "marks per frame", 1, 400, 20).setDecimalPrecision(0);
@@ -862,9 +865,10 @@ public class Panel extends PApplet {
     onlyWhen("on knife&flat knife");
     toolSlider("leaf", "leaf shapes", 0, 1, 0.35);
     toolSlider("ridge", "ridge along the edge", 0, 1, 0.5);
+    wetSliders();
 
     // the sponge (the Sponge tab): the chunk, and how it's dabbed
-    toolBox(7, false);
+    toolBox(8, false);
     toolSlider("rate", "stamps per frame", 0.05, 20, 2);
     // its size: one picked from this range - kept, or a new one every dip
     range("sponge_sizeRange", "size range  (pixels across)", 10, 300, 50, 90);
@@ -928,7 +932,7 @@ public class Panel extends PApplet {
     onlyWhen("on splat&splatDrips");
 
     // FILL (the Fill tab): every piece filled with one thing - which pieces, and what with
-    toolBox(8, false);
+    toolBox(9, false);
     row(20);
     label("fill each", 0);
     onlyWhen("on fill");
@@ -937,7 +941,7 @@ public class Panel extends PApplet {
     row(20);
     label("with", 0);
     onlyWhen("on fill");
-    radio("fill_kind", new String[] { "solid colour", "brush", "knife", "texture", "watercolour", "perlin noise", "noise lines", "shade" }, 2, 0);
+    radio("fill_kind", FILL_KINDS, 2, 0);
     onlyWhen("on fill");
     toolSlider("rate", "pieces per frame", 0.05, 20, 1);
     toolSlider("blobOver", "spill past the edge", 0, 0.5, 0.06);
@@ -952,7 +956,7 @@ public class Panel extends PApplet {
     onlyWhen("on fill&fillKnife");
     toolSlider("ragged", "ragged end", 0, 1, 0.5);
     onlyWhen("on fill&fillKnife");
-    radio("fill_tex", new String[] { "cross hatch", "angled lines", "scratches" }, 3, 0);
+    radio("fill_tex", new String[] { "cross hatch", "angled lines", "scratches", "waves", "wood grain", "swirls", "scales", "clouds", "bands" }, 3, 0);
     onlyWhen("on fill&fillTex");
     toolSlider("spacing", "spacing  (pixels)", 2, 60, 10).setDecimalPrecision(0);
     onlyWhen("on fill&fillTex");
@@ -960,6 +964,34 @@ public class Panel extends PApplet {
     onlyWhen("on fill&fillLines");
     toolSlider("angle", "angle  (degrees)", 0, 180, 45).setDecimalPrecision(0);
     onlyWhen("on fill&fillTex");
+    // (each pattern's own)
+    toolSlider("texWaveH", "wave height  (pixels)", 0, 100, 12).setDecimalPrecision(0);
+    onlyWhen("on fill&tex 3");
+    toolSlider("texWaveL", "wave length  (pixels)", 10, 400, 80).setDecimalPrecision(0);
+    onlyWhen("on fill&tex 3");
+    toolSlider("texKnots", "knots", 0, 1, 0.4);
+    onlyWhen("on fill&tex 4");
+    toolSlider("texSwirls", "swirls", 1, 12, 3).setDecimalPrecision(0);
+    onlyWhen("on fill&tex 5");
+    toolSlider("texSwirlSize", "swirl size", 0.05, 1, 0.3);
+    onlyWhen("on fill&tex 5");
+    toolSlider("texTwist", "twist", 0, 1, 0.6);
+    onlyWhen("on fill&tex 5");
+    toolSlider("texCell", "size  (pixels)", 10, 400, 60).setDecimalPrecision(0);
+    onlyWhen("on fill&tex 6,7,8");
+    toolSlider("texSpread", "directions vary", 0, 1, 0.35);
+    onlyWhen("on fill&tex 8");
+    // (every pattern: how it's bent, and the hand that draws it)
+    toolSlider("texOff", "how far off straight", 0, 1, 0.2);
+    onlyWhen("on fill&fillTex");
+    toolSlider("texBend", "bend size  (pixels)", 20, 800, 150).setDecimalPrecision(0);
+    onlyWhen("on fill&fillTex&tex 0,1,3,4,5,6,7,8");
+    toolSlider("texHand", "hand wobble", 0, 1, 0.4);
+    onlyWhen("on fill&fillTex&tex 0,1,3,4,5,6,7,8");
+    toolSlider("texPressure", "line weight changes", 0, 1, 0.4);
+    onlyWhen("on fill&fillTex&tex 0,1,3,4,5,6,7,8");
+    toolSlider("texBreaks", "breaks in the lines", 0, 1, 0.05);
+    onlyWhen("on fill&fillTex&tex 0,1,3,4,5,6,7,8");
     toolSlider("tone", "darker  -  lighter", -1, 1, -0.4);
     onlyWhen("on fill&fillLines");
     toolSlider("bleed", "bleed past the edge", 0, 1, 0.3);
@@ -1008,7 +1040,7 @@ public class Panel extends PApplet {
 
     // lines (the Lines tab): wandering lines, or a line along the light map's darkest creases (the Creases tab)
     toolBox(3, false);
-    radio("line_kind", new String[] { "wandering", "creases" }, 2, 0);
+    radio("line_kind", LINE_KINDS, 2, 0);
     onlyWhen("on line");
     // (the creases: the light map's darkest parts, or the lines between the zone's levels - the ZONE box)
     radio("line_creaseSrc", new String[] { "light map's darkest", "zone boundaries" }, 2, 0);
@@ -1028,7 +1060,7 @@ public class Panel extends PApplet {
 
     // the pencil (the Pencil tab): how it steers, on which map, and the hand
     toolBox(4, false);
-    radio("pencil_kind", new String[] { "trace the edges", "flow from the map", "wander", "trace the area's edges" }, 2, 0);
+    radio("pencil_kind", PENCIL_KINDS, 2, 0);
     onlyWhen("on pencil");
     // (above the map and level, which hatching needs even when the lines wander)
     toolSlider("hatch", "hatching  (groups a frame)", 0, 5, 0);
@@ -1104,6 +1136,23 @@ public class Panel extends PApplet {
     toolSlider("blendOver", "blend  (0: at once)", 0, 1, 1);
     onlyWhen("on outline&along outline&picksColour outline");
 
+    // LINE DRAWING (the Drawing tab): the photo's lines found, thinned and drawn with a pen
+    toolBox(7, false);
+    toolSlider("detail", "how much detail", 0, 1, 0.65);
+    toolSlider("scale", "line size  (fine - broad)", 0.5, 4, 1.2);
+    toolSlider("shortest", "leave out lines under  (pixels)", 0, 200, 8).setDecimalPrecision(0);
+    toolSlider("smooth", "smoothness", 0, 1, 0.5);
+    toolSlider("speed", "speed  (pixels a frame)", 2, 600, 80).setDecimalPrecision(0);
+    toolSlider("passes", "passes", 1, 6, 1).setDecimalPrecision(0);
+    toolSlider("wobble", "wobble", 0, 1, 0.15);
+    toolSlider("width", "width", 0.3, 12, 2.2);
+    onlyWhen("on draw&byHand draw");
+    toolSlider("weight", "darker lines thicker", 0, 1, 0.5);
+    toolSlider("pressure", "pressure changes", 0, 1, 0.3);
+    row(24);
+    toggle("draw_loop", "start again when done", false, 0);
+    onlyWhen("on draw");
+
     // ---------------------------------------------------- column 3: APPLY, MOVEMENT, COLOUR
     // ... of the tool chosen in column 2. Every tool has its own set; only the chosen one's shows
     // (with WIZARD, under the tool's box, already in column 3)
@@ -1118,9 +1167,9 @@ public class Panel extends PApplet {
     applyHeader = header("APPLY");
     cur.dx.set(0, 20);                   // room for the square before it (drawn in draw())
     applySection = sections - 1;
-    float[] opacityDefault = { 0.9, 0.9, 0.9, 0.8, 0.9, 0.9, 0.95, 0.9, 0.9 };
-    float[] washesDefault = { 0.15, 0.15, 0, 0, 0, 0, 0, 0, 0 };
-    float[] thicknessDefault = { 0.5, 0.6, 0.5, 0.1, 0, 0.2, 0, 0.4, 0 };
+    float[] opacityDefault = { 0.9, 0.9, 0.9, 0.8, 0.9, 0.9, 0.95, 0.95, 0.9, 0.9 };
+    float[] washesDefault = { 0.15, 0.15, 0, 0, 0, 0, 0, 0, 0, 0 };
+    float[] thicknessDefault = { 0.5, 0.6, 0.5, 0.1, 0, 0.2, 0, 0, 0.4, 0 };
     for (int i = 0; i < TOOLS.length; i++) {
       String n = TOOLS[i], when = "edit " + n + "&applyOpen";
       row(24);
@@ -1203,7 +1252,7 @@ public class Panel extends PApplet {
     onlyWhen("applyOpen");
     int applyRows = columns.get(columns.size() - 1).size();
 
-    float[] followDefault = { 0.6, 0.6, 0, 0.5, 0.3, 0, 0, 0, 0, 0.5 };
+    float[] followDefault = { 0.6, 0.6, 0, 0.5, 0.3, 0, 0, 0, 0, 0, 0.5 };
     moveHeader = header("MOVEMENT");
     moveSection = sections - 1;
     onlyWhen("hasMove");
@@ -1239,18 +1288,9 @@ public class Panel extends PApplet {
     }
     int moveRows = columns.get(columns.size() - 1).size();
     // its two parts - which way marks go, and where they start - each on a slightly different shade of the box's colour (Row's band, drawn in drawBands)
-    if (WIZARD) {
-      // (nothing here for the tool as it's set: a place for what's to come)
-      curBand = 1;
-      for (int k = 0; k < 2; k++) {
-        row(20);
-        label("n/a", 0);
-        onlyWhen("noMoves");
-      }
-    }
     for (int i = 0; i <= T_SCRAPE; i++) {
       String n = TOOLS[i];
-      if (n.equals("outline")) continue;       // it goes where the face is
+      if (n.equals("outline") || n.equals("draw")) continue;       // they go where their lines are
       curBand = 1;
       if (!n.equals("splat") && !n.equals("flow") && !n.equals("sponge") && !n.equals("fill")) {
         // (LINES' creases go where the creases do, and the pencil follows the form only when it wanders)
@@ -1295,14 +1335,24 @@ public class Panel extends PApplet {
 
     int colourFrom = columns.get(columns.size() - 1).size();
     colourHeader = header("COLOUR");
+    colourSection = sections - 1;
     onlyWhen("hasColour");
-    float[] contrastDefault = { 0, 0, 0.5, 0.6, 0.55, 0, 0.9, 0, 0 };
+    // what COLOUR FROM and CARRYING mean for it: pictures made by the painter (the ColourPreview tab),
+    // drawn in drawColourPreview()
+    row(82);
+    pickRow = cur;
+    onlyWhen("hasColour&toolOn");
+    row(66);
+    carryRow = cur;
+    onlyWhen("hasColour&wzCarry");
+    float[] contrastDefault = { 0, 0, 0.5, 0.6, 0.55, 0, 0.9, 0, 0, 0 };
     for (int i = 0; i < PAINT_TOOLS; i++) {
       String n = TOOLS[i];
-      // flow, outline and pencil can draw in one colour of your own instead
-      if (n.equals("flow") || n.equals("outline") || n.equals("pencil")) {
+      // flow, outline, pencil and the line drawing can draw in one colour of your own instead (the
+      // line drawing does to start with)
+      if (n.equals("flow") || n.equals("outline") || n.equals("pencil") || n.equals("draw")) {
         row(24);
-        toggle(n + "_one", "one colour", false, 0);
+        toggle(n + "_one", "one colour", n.equals("draw"), 0);
         onlyWhen("edit " + n);
         colourPicker(n + "_ink", "the colour", color(35, 30, 28));
         onlyWhen("edit " + n + "&one " + n);
@@ -1404,7 +1454,9 @@ public class Panel extends PApplet {
       boxSlider("boxShadow" + i, "shadow", 0, 1, 0.6, 80);
       boxSlider("boxSoftness" + i, "softness", 0, 1, 0.4, 160);
       boxSlider("boxRim" + i, "lit edges", 0, 1, 0, 240);
-      slider("layerImpasto" + i, "impasto", 0, 1, 0.5);
+      row(22);
+      sliderAt("layerImpasto" + i, "impasto", 0, 1, 0.5, 0, 0, 110);
+      toggle("layerWet" + i, "WET", false, 178);       // (the Wet tab)
       Button clear = button("clearLayer" + i, "CLEAR", 246, 64).setHeight(18);
       clear.setColorBackground(color(190, 30, 30)).setColorForeground(color(230, 60, 60)).setColorActive(color(255, 90, 90));
       clear.getCaptionLabel().setColor(color(255));
@@ -1438,6 +1490,7 @@ public class Panel extends PApplet {
     colorMode(RGB, 255);
     for (int i = 0; i < layerSection.length; i++) blockColour[layerSection[i]] = LAYER_COLOURS[i];
     for (int i = 0; i < TOOLS.length; i++) blockColour[toolSection[i]] = TOOL_COLOURS[i];
+    blockColour[colourSection] = colourBlue;      // COLOUR (and so COLOUR FROM and CARRYING, wzColours)
     for (int s : new int[] { viewSection, layersSection, autoSection, recolourSection, lightSection, mergeSection, zoneSection }) blockColour[s] = viewBase;
     // (WIZARD) the columns as they're shown: the layer boxes in column 2, the steps (and RUN under them) in
     // column 3 and the tool's settings in column 4
@@ -1447,7 +1500,9 @@ public class Panel extends PApplet {
       colAt.set(runColumn, 2);
       colAt.set(boxColumn, 3);
     }
-    if (WIZARD) for (int k = 0; k < WZ.length; k++) blockColour[wzSection[k]] = 0xFFCFD6B4;      // (the steps, all alike)
+    // (WIZARD) each step is coloured like the box in column 4 it opens: ON LAYER and IN AREA like APPLY,
+    // STARTING AT like MOVEMENT, COLOUR FROM and CARRYING like COLOUR (USING TOOL like the tool's box: wzColours)
+    if (WIZARD) wzColours();
     layout();
     ready = true;
   }
@@ -1504,6 +1559,7 @@ public class Panel extends PApplet {
       rect(block[i][0] - 8, block[i][1], colW - 12, block[i][2] - block[i][1], 8);
     }
     drawBands();
+    drawLayerTitles();
     // what's in AUTOMATION, RECOLOUR, LIGHT and MERGE, on one of VIEW's blues
     for (int s : new int[] { autoSection, recolourSection, lightSection, mergeSection, zoneSection }) {
       float[] b = block[s];
@@ -1537,6 +1593,7 @@ public class Panel extends PApplet {
     drawStrip(areaStrip, areaPick);
     drawAccentWheel();
     drawAutoWave();
+    drawColourPreview();
     // a frame round the box of the tool that's on
     int ch = toolSection[max(0, java.util.Arrays.asList(TOOLS).indexOf(editing))];
     if (block[ch] != null && value(editing + "_on") > 0.5) {
@@ -1642,6 +1699,7 @@ public class Panel extends PApplet {
     fieldText.setText(fieldStatus());
 
     updateLayerTitles();
+    if (WIZARD) wzColours();
     // VIEW's layers: an empty one's box is white (grey while it's hidden) - and the layer boxes' colours
     for (int i = 0; i < LAYERS; i++) {
       blockColour[layerSection[i]] = value("layerOn" + i) < 0.5 ? layerHidden : layerEmpty[i] ? LAYER_COLOURS[i] : layerFull;
@@ -2343,6 +2401,35 @@ public class Panel extends PApplet {
     textAlign(LEFT, BASELINE);
   }
 
+  // at the top of COLOUR: a strip of what the tool picks its colours up from, and a mark loaded the way
+  // it carries them, each with a line saying what it is
+  void drawColourPreview() {
+    if (!WIZARD) return;
+    PImage a = pickPreview, b = carryPreview;
+    textAlign(LEFT, BASELINE);
+    fill(dark);
+    if (pickRow != null && pickRow.y >= 0 && block[pickRow.section] != null && a != null) {
+      float x = block[pickRow.section][0], y = pickRow.y + 2;
+      image(a, x, y, 310, 57);
+      noFill();
+      stroke(dark, 120);
+      strokeWeight(1);
+      rect(x, y, 310, 57);
+      noStroke();
+      fill(dark);
+      text(pickPreviewText, x, y + 72);
+    }
+    if (carryRow != null && carryRow.y >= 0 && block[carryRow.section] != null && b != null && !carryPreviewText.equals("")) {
+      float x = block[carryRow.section][0], y = carryRow.y + 2;
+      fill(255, 120);
+      noStroke();
+      rect(x, y, 310, 40, 4);
+      image(b, x, y, 310, 40);
+      fill(dark);
+      text(carryPreviewText, x, y + 56);
+    }
+  }
+
   void drawSwatches() {
     Row grid = swatchGrid();
     if (value("recolourOpen") < 0.5 || grid == null || grid.y < 0) return;
@@ -2736,6 +2823,10 @@ public class Panel extends PApplet {
     }
     if (when.startsWith("edit ")) return editing.equals(when.substring(5));
     if (when.startsWith("on ")) return value(when.substring(3) + "_on") > 0.5;
+    if (when.startsWith("wet ")) {
+      int L = (int) value(when.substring(4) + "_layer");
+      return L >= 0 && value("layerWet" + L) > 0.5;
+    }
     if (when.startsWith("open ")) return ((ScrollableList) all.get(when.substring(5))).isOpen();
     if (when.startsWith("shut ")) return !((ScrollableList) all.get(when.substring(5))).isOpen();
     if (when.equals("massesOpen")) return massesOpen;
@@ -2776,7 +2867,10 @@ public class Panel extends PApplet {
     if (when.equals("outlineObjects")) return value("outline_kind") == 1;
     if (when.equals("fieldSwirls")) return value("field_mouse") == 0;
     if (when.equals("fieldWave")) return value("field_wave") > 0;
-    if (when.equals("hasMove")) return !editing.equals("outline");
+    // (MOVEMENT: not for the tools that go where their lines or pieces are, nor - with the steps -
+    // when there's nothing in it for the tool as it's set; COPY's and ERASE's buttons are in it)
+    if (when.equals("hasMove")) return !editing.equals("outline") && !editing.equals("draw")
+      && (!WIZARD || editing.equals("copy") || erasing() || !shown("noMoves"));
     if (when.equals("flowColour")) return value("flow_src") < 2;     // the photo or the masses
     if (when.equals("formSteers")) return formSteers();
     if (when.equals("noMoves")) {              // nothing for MOVEMENT to show: no form to follow, no grid, map or mouse
@@ -2806,6 +2900,11 @@ public class Panel extends PApplet {
     if (when.equals("fillBrush")) return value("fill_kind") == 1;
     if (when.equals("fillKnife")) return value("fill_kind") == 2;
     if (when.equals("fillTex")) return value("fill_kind") == 3;
+    if (when.startsWith("tex ")) {             // texture's pattern one of these
+      int k = (int) value("fill_tex");
+      for (String s : when.substring(4).split(",")) if (Integer.parseInt(s.trim()) == k) return value("fill_kind") == 3;
+      return false;
+    }
     if (when.equals("fillWash")) return value("fill_kind") == 4 || value("fill_kind") == 5;   // watercolour and perlin noise
     if (when.equals("fillNoise")) return value("fill_kind") == 5 || value("fill_kind") == 6;     // perlin noise and noise lines
     if (when.equals("fillShade")) return value("fill_kind") == 7;
@@ -2927,6 +3026,26 @@ public class Panel extends PApplet {
         if (band == 0) { band = r.band; sec = r.section; top = r.y; }
         bottom = r.y + r.h;
       }
+    }
+  }
+
+  // (WIZARD) the steps' colours, from the boxes in column 4 they open - USING TOOL's follows the tool
+  void wzColours() {
+    int[] from = { applySection, applySection, -1, moveSection, colourSection, colourSection };
+    for (int k = 0; k < WZ.length; k++) {
+      int t = max(0, java.util.Arrays.asList(TOOLS).indexOf(editing));
+      blockColour[wzSection[k]] = from[k] < 0 ? TOOL_COLOURS[t] : blockColour[from[k]];
+    }
+  }
+
+  // the title bar of each layer box, a very light red
+  void drawLayerTitles() {
+    fill(layerTitleRed);
+    for (int i = 0; i < LAYERS; i++) {
+      Row r = layerTitleRow[i];
+      if (r == null || r.y < 0 || block[layerSection[i]] == null) continue;
+      float[] b = block[layerSection[i]];
+      rect(b[0] - 8, b[1], colW - 12, r.y + r.h - b[1], 8, 8, 0, 0);
     }
   }
 
@@ -3237,6 +3356,14 @@ public class Panel extends PApplet {
   }
 
   // a slider on a row of its own in the current tool's box, named "tool_name"
+  // BRUSH's and KNIFE's wet paint (the Wet tab): shown while the layer it paints on is wet
+  void wetSliders() {
+    toolSlider("wetPick", "wet: picks up", 0, 1, 0.5);
+    onlyWhen("on " + curTool + "&wet " + curTool);
+    toolSlider("wetLasts", "wet: own paint lasts", 0, 1, 0.5);
+    onlyWhen("on " + curTool + "&wet " + curTool);
+  }
+
   Slider toolSlider(String name, String caption, float lo, float hi, float value) {
     Slider s = slider(curTool + "_" + name, caption, lo, hi, value);
     onlyWhen("on " + curTool);
@@ -3443,38 +3570,31 @@ public class Panel extends PApplet {
     put(r, dx, 2);
   }
 
-  // a layer box's title: a shorter header row than header()'s, with its place in the stack on the
-  // left, its name in the middle and the tool last used on it on the right. Returns its section
+  // a layer box's title: a shorter header row than header()'s, with the tool last used on it (and
+  // which kind: "FILL  watercolour") on the left and its name on the right. Returns its section
   int layerHeader(String text, int i) {
     sections++;
     row(26);
     layerTitleRow[i] = cur;
-    layerPlaceText[i] = cp5.addTextlabel("place " + i).setText("").setColorValue(color(20));
-    put(layerPlaceText[i], -4, 8);
-    Textlabel t = cp5.addTextlabel("header " + text).setText(text).setColorValue(color(20));
-    put(t, LAYER_MID - textWidth(text) / 2 - 4, 8);
     layerToolText[i] = cp5.addTextlabel("last tool " + i).setText("").setColorValue(color(20));
-    put(layerToolText[i], LAYER_RIGHT, 8);
-    layerToolItem[i] = cur.items.size() - 1;
+    put(layerToolText[i], -4, 8);
+    Textlabel t = cp5.addTextlabel("header " + text).setText(text).setColorValue(color(20));
+    put(t, LAYER_RIGHT - textWidth(text), 8);
     return sections - 1;
   }
 
-  // the middle and the right edge of a layer box, from where its rows start
-  final float LAYER_MID = 156, LAYER_RIGHT = 310;
+  // the right edge of a layer box, from where its rows start
+  final float LAYER_RIGHT = 310;
 
-  // each layer box's title line: B, B+1 .. up the stack, and the tool last used on it
+  // each layer box's title line: the tool last used on it, and its kind
   void updateLayerTitles() {
     for (int i = 0; i < LAYERS; i++) {
-      int p = layerPosition(i), k = layerTool[i];
-      String place = p == 0 ? "B" : "B+" + p;
-      String tool = k >= 0 && k < toolTitles.length ? toolTitles[k] : "";
-      String both = place + "|" + tool;
-      if (both.equals(layerTitleShown[i])) continue;
-      layerTitleShown[i] = both;
-      layerPlaceText[i].setText(place);
+      int k = layerTool[i];
+      String kind = layerToolKind[i];
+      String tool = k >= 0 && k < toolTitles.length ? toolTitles[k] + (kind == null || kind.equals("") ? "" : "  " + kind) : "";
+      if (tool.equals(layerTitleShown[i])) continue;
+      layerTitleShown[i] = tool;
       layerToolText[i].setText(tool);
-      layerTitleRow[i].dx.set(layerToolItem[i], LAYER_RIGHT - textWidth(tool));
-      layoutWanted = true;
     }
   }
 

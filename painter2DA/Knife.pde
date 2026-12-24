@@ -40,6 +40,9 @@ void paintKnife(PGraphics g, float cx, float cy, float len, float wid, float fol
 
   // the body, stopping short of the end where it breaks up
   float bodyEnd = random(0.72, 0.88);
+  // on a wet layer (the Wet tab): the body's middle line and edges, and some of the wet paint lifted off first
+  float[][] wetM = wetNow ? b.middle(bodyEnd) : null;
+  if (wetNow) wetLift(g, wetM[0], wetM[1], wetM[2], wetM[3], wetM[4], wetM[5]);
   b.band(g, 0, bodyEnd, -1, 1, p, alpha, alpha);
   b.shapeBody(bodyEnd, alpha);
 
@@ -55,6 +58,9 @@ void paintKnife(PGraphics g, float cx, float cy, float len, float wid, float fol
     b.band(g, bodyEnd - 0.01, reach, map(k, 0, slices, -1, 1), map(k + 1, 0, slices, -1, 1), p, alpha, alpha * 0.6);
     b.shapeSlice(bodyEnd, reach, map(k, 0, slices, -1, 1), map(k + 1, 0, slices, -1, 1), alpha);
   }
+
+  // the wet paint it picked up on the way, smeared over the body
+  if (wetNow) wetSmear(g, wetM[0], wetM[1], wetM[2], wetM[3], wetM[4], wetM[5], wetM[6], alpha);
 
   // streaks of a second colour from just beside the mark, as if the knife dragged it in -
   // strongest where the knife landed, fading out along the drag. Chunk and copy carry the
@@ -146,6 +152,25 @@ class Blade {
     int i = min((int) t, samples - 2);
     float[] e = sideSign > 0 ? edgeA : edgeB;
     return lerp(e[i], e[i + 1], t - i);
+  }
+
+  // the body up to u = end as a middle line with edges (for wet paint, the Wet tab): x, y, sideways x and
+  // y, how far out the +1 edge is, the -1 edge, and how far along each point is (pixels)
+  float[][] middle(float end) {
+    int n = max(6, samples * 2) + 1;
+    float[][] m = new float[7][n];
+    for (int s = 0; s < n; s++) {
+      float u = end * s / (n - 1);
+      float[] q = at(u, 0), q1 = at(u, 1);
+      m[0][s] = q[0];
+      m[1][s] = q[1];
+      m[2][s] = q1[0] - q[0];
+      m[3][s] = q1[1] - q[1];
+      m[4][s] = edge(u, 1);
+      m[5][s] = edge(u, -1);
+      m[6][s] = s == 0 ? 0 : m[6][s - 1] + dist(m[0][s - 1], m[1][s - 1], q[0], q[1]);
+    }
+    return m;
   }
 
   // the direction the +1 / -1 edge faces, outwards

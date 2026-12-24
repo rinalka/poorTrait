@@ -61,12 +61,21 @@ void paintStroke(PGraphics g, float x, float y, float len, float wid, float foll
   for (int k = 1; k < groove.length - 1; k++) groove[k] = random(0.75, 1.15);
   groove[0] = groove[groove.length - 1] = 1;
   float[] row = null;
-  p.begin(g);
+  // how far each edge is from the middle at each step
+  float[] wls = new float[steps + 1], wrs = new float[steps + 1], dist = new float[steps + 1];
   for (int s = 0; s <= steps; s++) {
     float t = s / (float) steps;
     float shape = (0.7 + 0.3 * min(1, t * 5)) * (1 - taper * pow(t, 3));    // blunt start, pointed end
-    float wl = wid * 0.5 * shape * (1 + rough * (noise(seed, s * 0.35) - 0.5));
-    float wr = wid * 0.5 * shape * (1 + rough * (noise(seed + 50, s * 0.35) - 0.5));
+    wls[s] = wid * 0.5 * shape * (1 + rough * (noise(seed, s * 0.35) - 0.5));
+    wrs[s] = wid * 0.5 * shape * (1 + rough * (noise(seed + 50, s * 0.35) - 0.5));
+    dist[s] = s * stepLen;
+  }
+  // on a wet layer (the Wet tab): some of the wet paint lifted off first
+  if (wetNow) wetLift(g, px, py, sx, sy, wls, wrs);
+  p.begin(g);
+  for (int s = 0; s <= steps; s++) {
+    float t = s / (float) steps;
+    float wl = wls[s], wr = wrs[s];
     p.vertex(g, px[s] + sx[s] * wl, py[s] + sy[s] * wl, px[0] + sx[0] * wl, py[0] + sy[0] * wl, t, 0, p.alpha);
     p.vertex(g, px[s] - sx[s] * wr, py[s] - sy[s] * wr, px[0] - sx[0] * wr, py[0] - sy[0] * wr, t, 1, p.alpha);
     if (!shaping) continue;
@@ -81,4 +90,6 @@ void paintStroke(PGraphics g, float x, float y, float len, float wid, float foll
     row = next;
   }
   p.end(g);
+  // ... and the wet paint it picked up on the way, smeared over it
+  if (wetNow) wetSmear(g, px, py, sx, sy, wls, wrs, dist, p.alpha);
 }

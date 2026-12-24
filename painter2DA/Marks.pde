@@ -22,11 +22,25 @@ void restartGrid() {
 // The tools (the panel's column 2), in the order they paint. Each has its own settings - its
 // shape in its box, and its MOVEMENT, COLOUR and APPLY - named with the tool's name in front:
 // "knife_size", "splat_drops" ... `tool` is the one painting now, and t("size") reads its setting.
-String[] TOOLS = { "brush", "knife", "splat", "line", "pencil", "flow", "outline", "sponge", "fill", "scrape", "copy" };
-String[] toolTitles = { "BRUSH", "PALETTE KNIFE", "SPLATTER", "LINES", "PENCIL", "FLOW", "OUTLINE", "SPONGE", "FILL", "SCRAPE", "COPY" };
+String[] TOOLS = { "brush", "knife", "splat", "line", "pencil", "flow", "outline", "draw", "sponge", "fill", "scrape", "copy" };
+String[] toolTitles = { "BRUSH", "PALETTE KNIFE", "SPLATTER", "LINES", "PENCIL", "FLOW", "OUTLINE", "LINE DRAWING", "SPONGE", "FILL", "SCRAPE", "COPY" };
 // the first PAINT_TOOLS of them put paint on. SCRAPE takes it off, and COPY (first on the panel) isn't
 // a mark maker at all: it lays a map on a layer when its button's pressed (the Copy tab)
-final int PAINT_TOOLS = 9, T_SCRAPE = 9, T_COPY = 10;
+final int PAINT_TOOLS = 10, T_SCRAPE = 10, T_COPY = 11;
+// the kinds of the tools that have them (each its "kind" setting, chosen at the top of its box)
+String[] FILL_KINDS = { "solid colour", "brush", "knife", "texture", "watercolour", "perlin noise", "noise lines", "shade" };
+String[] LINE_KINDS = { "wandering", "creases" };
+String[] PENCIL_KINDS = { "trace the edges", "flow from the map", "wander", "trace the area's edges" };
+String[] OUTLINE_KINDS = { "face", "objects" };
+
+// which kind tool i is set to, or "" for a tool without kinds
+String toolKind(int i) {
+  String n = TOOLS[i];
+  String[] names = n.equals("fill") ? FILL_KINDS : n.equals("line") ? LINE_KINDS : n.equals("pencil") ? PENCIL_KINDS
+    : n.equals("outline") ? OUTLINE_KINDS : n.equals("scrape") ? scrapeNames : null;
+  int k = (int) v(n + "_kind");
+  return names == null || k < 0 || k >= names.length ? "" : names[k];
+}
 String tool = "brush";
 
 float t(String name) {

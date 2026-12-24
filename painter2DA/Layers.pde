@@ -1,7 +1,7 @@
 // Layers: the painting is seven see-through layers, one on top of another, combined every frame
 // into `canvas` - the picture you see, and that wet paint picks up from.
 //
-// They're 1 - 5 and A and B, all alike (A and B took the places of painter2D's canvas and backdrop,
+// They're 1 - 7, all alike (6 and 7 took the places of painter2D's canvas and backdrop,
 // so they start at the bottom). Under them all is plain white, which shows wherever every layer is
 // see-through. The layers start empty: the tools paint on them, and COPY (the Copy tab) lays any
 // of VIEW's maps on one - that's how a painting starts on the photo or the masses.
@@ -25,15 +25,17 @@
 // through OpenGL (blendLayer), and SAVE divides it out again before writing a layer to a file.
 
 final int LAYERS = 7;
-final int LAYER_A = 5, LAYER_B = 6;
-String[] LAYER_NAMES = { "1", "2", "3", "4", "5", "A", "B" };
+final int LAYER_6 = 5, LAYER_7 = 6;
+String[] LAYER_NAMES = { "1", "2", "3", "4", "5", "6", "7" };
 PGraphics[] layers = new PGraphics[LAYERS];
 // the tool that last painted on each layer, for its box's title line (-1: none since it was cleared)
 volatile int[] layerTool = { -1, -1, -1, -1, -1, -1, -1 };
+// ... and which kind of it, for the tools with kinds (toolKind): "watercolour" for FILL's watercolour
+volatile String[] layerToolKind = { "", "", "", "", "", "", "" };
 String[] layerBlendNames = { "normal", "multiply", "screen", "add", "lightest" };
 // the stack, bottom first: which layer is in each place. VIEW's LAYERS list moves them up and
 // down; a layer keeps its paint, its settings and the tools that paint on it wherever it goes
-volatile int[] layerOrder = { LAYER_B, LAYER_A, 0, 1, 2, 3, 4 };
+volatile int[] layerOrder = { LAYER_7, LAYER_6, 0, 1, 2, 3, 4 };
 // the shaders for a layer's shadow and its lit edges (in data), and which way up the
 // layers' textures are when they're drawn through them
 PShader boxShadow, boxRim;
@@ -82,6 +84,7 @@ void clearLayer(int i) {
   layerEmpty[i] = true;
   layerChanged[i] = false;
   layerTool[i] = -1;
+  layerToolKind[i] = "";
 }
 
 // MERGE (the panel's box under RECOLOUR): the first layer's paint put into the second, and the first
@@ -133,7 +136,10 @@ void mergeLayers(int from, int into) {
   h.endPGL();
   h.noTint();
   h.endDraw();
-  if (layerTool[into] < 0) layerTool[into] = layerTool[from];
+  if (layerTool[into] < 0) {
+    layerTool[into] = layerTool[from];
+    layerToolKind[into] = layerToolKind[from];
+  }
   clearLayer(from);
   layerChanged[into] = true;
   mergeStatus = LAYER_NAMES[from] + " merged into " + LAYER_NAMES[into] + ", " + LAYER_NAMES[from] + " is empty";
