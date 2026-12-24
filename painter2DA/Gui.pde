@@ -116,6 +116,8 @@ public class Panel extends PApplet {
   String[] alwaysButtons = { "saveNow" };
   java.util.HashSet<String> setupGroup = new java.util.HashSet<String>();
   int setupBarSection;                // SETUP DONE: the bar the setup boxes fold away under
+  Row setupBarRow;                    // ... its row (WIZARD: under RUN, at the bottom of column 1)
+  int zoneColumn = -1;                // (WIZARD) ZONE, LIGHT, RECOLOUR and MERGE, along the bottom of column 2
   Textlabel setupBarText;
   volatile boolean setupFolded = true; // (only once they're all done)
   boolean wasComplete = false;
@@ -216,6 +218,7 @@ public class Panel extends PApplet {
   volatile float[] meshPaletteUse = new float[0];   // ... and of the mesh in palette colours
   final int STRIP_COLS = 12, STRIP_H = 22;
   int colW = 340;            // width of a column
+  final int STEP_INDENT = 28;    // (WIZARD) how far the boxes in column 3 are in from the steps over them
   int runSection = -1;       // RUN's box, at the bottom of column 2
   int sections = 0;          // SETUP, RUN, VIEW ... each gets a block of colour behind it
   int[] blockColour = new int[0];
@@ -280,7 +283,7 @@ public class Panel extends PApplet {
   }
 
   public void settings() {
-    size(1400, 1200);
+    size(16 + 2 * colW + STEP_INDENT - 12, 1400);      // (WIZARD: two columns, the second a little wider - its boxes are indented under the steps)
   }
 
   public void setup() {
@@ -291,7 +294,9 @@ public class Panel extends PApplet {
       .getDefaultConfiguration().getDefaultTransform().getScaleX();
     // ... but not off the right of the screen
     java.awt.Rectangle screen = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-    surface.setLocation(min((int) ((40 + painter2DA.this.width) / scale) + 30, screen.x + screen.width - width - 16), 40);
+    // (WIZARD: at the top right of the screen)
+    if (WIZARD) surface.setLocation(screen.x + screen.width - width - 16, screen.y);
+    else surface.setLocation(min((int) ((40 + painter2DA.this.width) / scale) + 30, screen.x + screen.width - width - 16), 40);
     textFont(createFont("Arial", 12, true));
     cp5 = new ControlP5(this);
     cp5.setAutoDraw(false);    // drawn in draw(), so the cover over column 3 can go on top
@@ -314,6 +319,7 @@ public class Panel extends PApplet {
     sections++;
     setupBarSection = sections - 1;
     row(31);
+    setupBarRow = cur;
     setupBarText = cp5.addTextlabel("setupBar").setText("SETUP DONE").setColorValue(color(255));
     put(setupBarText, 20, 10);
     onlyWhen("setupDone");
@@ -728,13 +734,13 @@ public class Panel extends PApplet {
     runColumn = bottomColumn(1, -1);
     sections++;
     runSection = sections - 1;
-    row(34);
+    row(44);
     Textlabel runTitle = cp5.addTextlabel("header RUN").setText("RUN").setColorValue(color(20));
-    put(runTitle, -4, 14);
+    put(runTitle, -4, 19);
     runButton = button("runStop", "RUN", 40, 76);
     pauseButton = button("pauseRun", "PAUSE", 122, 90);
     button("saveNow", "SAVE", 222, 66);
-    for (int k = 1; k < cur.items.size(); k++) cur.dy.set(k, 6);
+    for (int k = 1; k < cur.items.size(); k++) cur.dy.set(k, 11);
 
     // AUTOMATION (the Automation tab), at the very bottom of column 1, under VIEW (if column 1 doesn't leave
     // room for its sliders, they're folded away: see layout(); like VIEW it's hidden while a SETUP box is open). At the top the painting speed (how fast it
@@ -1494,11 +1500,29 @@ public class Panel extends PApplet {
     for (int s : new int[] { viewSection, layersSection, autoSection, recolourSection, lightSection, mergeSection, zoneSection }) blockColour[s] = viewBase;
     // (WIZARD) the columns as they're shown: the layer boxes in column 2, the steps (and RUN under them) in
     // column 3 and the tool's settings in column 4
+    // Now two columns: the first has the setup boxes (till SETUP's done, and while they're shown again) or
+    // the layer boxes, with MAPS, RUN and SETUP DONE along its bottom; the second the steps, with AUTOMATION
+    // and ZONE, LIGHT, RECOLOUR and MERGE along its bottom (layoutTwo)
     if (WIZARD) {
-      colAt.set(layerColumn, 1);
-      colAt.set(wzColumn, 2);
-      colAt.set(runColumn, 2);
-      colAt.set(boxColumn, 3);
+      colAt.set(layerColumn, 0);
+      colAt.set(wzColumn, 1);
+      colAt.set(runColumn, 0);
+      colAt.set(boxColumn, 1);
+      colAt.set(autoColumn, 1);
+      // ZONE, LIGHT, RECOLOUR and MERGE out of VIEW's column into one of their own, and SETUP DONE under RUN
+      ArrayList<Row> view = columns.get(viewColumn), boxes = new ArrayList<Row>();
+      for (Row vr : view) {
+        int s = vr.section;
+        if (s == zoneSection || s == lightSection || s == recolourSection || s == mergeSection) boxes.add(vr);
+      }
+      view.removeAll(boxes);
+      columns.add(boxes);
+      colAt.append(1);
+      colBottom.append(1);
+      colLevel.append(-1);
+      zoneColumn = columns.size() - 1;
+      columns.get(0).remove(setupBarRow);
+      columns.get(runColumn).add(setupBarRow);
     }
     // (WIZARD) each step is coloured like the box in column 4 it opens: ON LAYER and IN AREA like APPLY,
     // STARTING AT like MOVEMENT, COLOUR FROM and CARRYING like COLOUR (USING TOOL like the tool's box: wzColours)
@@ -1556,7 +1580,7 @@ public class Panel extends PApplet {
       if (block[i] == null) continue;
       int k = java.util.Arrays.asList(boxSecsList(boxSecs)).indexOf(i);
       fill(i == setupBarSection ? doneGreen : k >= 0 ? (setupDone[k] ? boxGreen : boxRed) : blockColour[i]);
-      rect(block[i][0] - 8, block[i][1], colW - 12, block[i][2] - block[i][1], 8);
+      rect(block[i][0] - 8, block[i][1], blockW(i), block[i][2] - block[i][1], 8);
     }
     drawBands();
     drawLayerTitles();
@@ -1716,7 +1740,12 @@ public class Panel extends PApplet {
     if (gated) {
       fill(128, 160);
       noStroke();
-      rect(16 + colW - 12, 0, width - colW, height - 28);
+      // (WIZARD: all of column 2 but AUTOMATION, which isn't locked)
+      float[] autoB = block[autoSection];
+      if (WIZARD && autoB != null) {
+        rect(16 + colW - 12, 0, width - colW, autoB[1] - 2);
+        rect(16 + colW - 12, autoB[2] + 2, width - colW, height - 28 - autoB[2] - 2);
+      } else rect(16 + colW - 12, 0, width - colW, height - 28);
       String why = !setupComplete() ? "finish SETUP 1 - 5 first  (every square green)"
         : "a map is showing, so nothing runs  -  click PAINTING, in VIEW";
       textAlign(CENTER, CENTER);
@@ -2040,6 +2069,14 @@ public class Panel extends PApplet {
     b.setColorBackground(off ? color(85) : c).setColorForeground(off ? color(85) : hover);
     b.getCaptionLabel().setColor(off ? color(150) : color(255));
     b.setLock(off || listOpen || gated);
+  }
+
+  // how wide section s's colour block is: (WIZARD) the steps the width of column 2, the boxes
+  // indented under them a column's width
+  float blockW(int s) {
+    boolean wide = false;
+    if (WIZARD) for (int k = 0; k < WZ.length; k++) wide |= s == wzSection[k];
+    return colW - 12 + (WIZARD && wide ? STEP_INDENT : 0);
   }
 
   // whether the mouse is in section b's colour block - only its top `h` if h > 0
@@ -3109,9 +3146,71 @@ public class Panel extends PApplet {
     return y;
   }
 
+  // the layer boxes show once SETUP's done and its boxes are folded away (they take the same place)
+  boolean layersShown() {
+    return setupComplete() && setupFolded && openSetup < 0;
+  }
+
+  // how high column c's shown rows are, all together (without AUTOMATION's sliders if they're folded)
+  float shownHeight(int c, boolean autoFolded) {
+    float h = 0;
+    for (Row r : columns.get(c)) if (shown(r.when) && !(autoFolded && r.autoSetting)) h += r.h;
+    return h;
+  }
+
+  // (WIZARD) the two columns (see the end of setup()). If there's no room for everything in column 2,
+  // ZONE, LIGHT, RECOLOUR and MERGE go over MAPS in column 1 (if there's room there), then AUTOMATION's
+  // sliders fold away; if there's no room even then, what's along the bottom goes on under the steps
+  void layoutTwo() {
+    layoutWanted = false;
+    toolFolded = false;
+    float[][] b = new float[sections][];
+    float x0 = 16, x1 = 16 + colW, bottom = height - 36;
+    // column 1: the setup boxes or the layer boxes; MAPS, RUN and SETUP DONE along the bottom
+    float y = 8;
+    for (Row r : columns.get(0)) {
+      boolean on = shown(r.when);
+      placeRow(r, x0, y, on, b);
+      if (on) y += r.h;
+    }
+    boolean layersOn = layersShown();
+    for (Row r : stackOrder(layerColumn)) {
+      boolean on = layersOn && shown(r.when);
+      placeRow(r, x0, y, on, b);
+      if (on) y += r.h;
+    }
+    float stepsEnd = layoutSteps(b);
+    float under = shownHeight(zoneColumn, false), col1Bottom = shownHeight(viewColumn, false) + shownHeight(runColumn, false);
+    boolean zoneLeft = stepsEnd + shownHeight(autoColumn, false) + under > bottom && y + under <= bottom - col1Bottom;
+    y = max(y, bottom - col1Bottom - (zoneLeft ? under : 0));
+    for (int c : zoneLeft ? new int[] { zoneColumn, viewColumn, runColumn } : new int[] { viewColumn, runColumn }) {
+      for (Row r : columns.get(c)) {
+        boolean on = shown(r.when);
+        placeRow(r, x0, y, on, b);
+        if (on) y += r.h;
+      }
+    }
+    // column 2: the steps; AUTOMATION, then ZONE, LIGHT, RECOLOUR and MERGE along the bottom
+    if (zoneLeft) under = 0;
+    boolean autoFolded = stepsEnd + shownHeight(autoColumn, false) + under > bottom;
+    y = max(stepsEnd, bottom - under - shownHeight(autoColumn, autoFolded));
+    for (int c : zoneLeft ? new int[] { autoColumn } : new int[] { autoColumn, zoneColumn }) {
+      for (Row r : columns.get(c)) {
+        boolean on = shown(r.when) && !(autoFolded && r.autoSetting);
+        placeRow(r, x1, y, on, b);
+        if (on) y += r.h;
+      }
+    }
+    block = b;
+  }
+
   // put every shown row in place, top to bottom in each column, and hide the rest. The columns
   // along the bottom end just above the status line, or above RUN
   void layout() {
+    if (WIZARD) {
+      layoutTwo();
+      return;
+    }
     layoutWanted = false;
     float[][] b = new float[sections][];
     float[] top = new float[columns.size()];
@@ -3156,7 +3255,6 @@ public class Panel extends PApplet {
         if (rowShown) y += r.h;
       }
     }
-    if (WIZARD) layoutSteps(b, runY);
     block = b;
   }
 
@@ -3192,23 +3290,18 @@ public class Panel extends PApplet {
     return rows;
   }
 
-  // WIZARD's steps and the tool's settings (shown as columns 3 and 4): each step level with the top of what
-  // goes with it, and the next one under both. bottom: where the steps have to end (RUN's top) - steps that
-  // would go past it stay above it, a little higher than their boxes
-  void layoutSteps(float[][] b, float bottom) {
-    float x2 = 16 + colAt.get(wzColumn) * colW, x3 = 16 + colAt.get(boxColumn) * colW;
-    float y = 8, y2 = 8, left = 0;
-    for (Row r : columns.get(wzColumn)) if (shown(r.when)) left += r.h;
+  // WIZARD's steps and the tool's settings, one column (column 3): each step, then what goes with it under it,
+  // indented - ON LAYER, IN AREA and APPLY, USING TOOL and the tool's box, STARTING AT and MOVEMENT,
+  // COLOUR FROM, CARRYING and COLOUR
+  float layoutSteps(float[][] b) {
+    float x2 = 16 + colAt.get(wzColumn) * colW, x3 = x2 + STEP_INDENT;
+    float y = 8;
     for (int g = 0; g < WZ_GROUPS; g++) {
-      y2 = max(y2, min(y, bottom - left));
       for (Row r : columns.get(wzColumn)) {
         if (r.group != g) continue;
         boolean on = shown(r.when);
-        placeRow(r, x2, y2, on, b);
-        if (on) {
-          y2 += r.h;
-          left -= r.h;
-        }
+        placeRow(r, x2, y, on, b);
+        if (on) y += r.h;
       }
       for (Row r : columns.get(boxColumn)) {
         if (r.group != g) continue;
@@ -3216,8 +3309,8 @@ public class Panel extends PApplet {
         placeRow(r, x3, y, on, b);
         if (on) y += r.h;
       }
-      y = max(y, y2);
     }
+    return y;
   }
 
 
@@ -3658,16 +3751,16 @@ public class Panel extends PApplet {
   void wzList(int k, String caption, String[] items, String when) {
     sections++;
     wzSection[k] = sections - 1;
-    row(40);
+    row(34);
     cur.group = min(k, WZ_GROUPS - 1);     // (COLOUR FROM and CARRYING are both COLOUR's)
     label(caption, 0);
-    cur.dy.set(0, 13);
-    ScrollableList l = new ClickList(cp5, WZ[k]).setSize(210, 22 + 20 * items.length)
+    cur.dy.set(0, 10);
+    ScrollableList l = new ClickList(cp5, WZ[k]).setSize(210 + STEP_INDENT, 22 + 20 * items.length)
       .setBarHeight(22).setItemHeight(20).addItems(java.util.Arrays.asList(items)).setType(ScrollableList.DROPDOWN);
     l.setCaptionLabel(wzNone[k]);
     l.close();
     lists.add(l);
-    put(l, 106, 9);
+    put(l, 106, 6);
     onlyWhen(when);
     wzLists[k] = l;
     wzItems[k] = items;
