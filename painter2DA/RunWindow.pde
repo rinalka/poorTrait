@@ -1,9 +1,10 @@
-// RUN, in a little window of its own under the output window, about the middle of its width (placeRunWindow,
-// in the main tab, puts it there, and again whenever the output window moves or changes size): RUN (STOP
-// while it runs), PAUSE (CARRY ON while paused) and SAVE, in a box with a navy border. Its buttons are
-// the panel's, hidden there - they're drawn here as the panel has them (their words, colours, and locked
-// or not), and a click here is a click on them (Panel.runPressed).
-// (A plain window without a title bar, not a sketch: Processing makes its windows at least 128 high)
+// RUN, in a little window of its own, always over the others, under the output window, about the middle of
+// its width (placeRunWindow, in the main tab, puts it there, and again whenever the output window moves or
+// changes size - till it's dragged somewhere else by its title bar): RUN (STOP while it runs), PAUSE (CARRY
+// ON while paused) and SAVE, in a box with a navy border. Its buttons are the panel's, hidden there - they're
+// drawn here as the panel has them (their words, colours, and locked or not), and a click here is a click
+// on them (Panel.runPressed). Closing the output window or the panel closes it too, and everything else.
+// (A Swing window, not a sketch: Processing makes its windows at least 128 high)
 
 RunWindow runWindow;
 
@@ -12,7 +13,9 @@ class RunWindow {
   final java.awt.Color NAVY = new java.awt.Color(0x14, 0x28, 0x5A);
   String[] names = { "runStop", "pauseRun", "saveNow" };
   int[][] at = { { 70, 22, 100, 44 }, { 182, 22, 116, 44 }, { 310, 22, 58, 44 } };    // x, y, w, h
-  javax.swing.JWindow win;
+  javax.swing.JDialog win;
+  volatile boolean dragged = false;   // moved by hand: it stays where it's put
+  java.awt.Point placed;              // where it was last put (so a move that isn't that one was by hand)
   javax.swing.JPanel box;
   int mx = -1, my = -1;               // where the mouse is over it (-1: not)
 
@@ -25,7 +28,15 @@ class RunWindow {
   }
 
   void build() {
-    win = new javax.swing.JWindow();
+    win = new javax.swing.JDialog((java.awt.Frame) null, "RUN");
+    win.setType(java.awt.Window.Type.UTILITY);            // (a thin title bar, nothing on the taskbar)
+    win.setResizable(false);
+    win.setDefaultCloseOperation(javax.swing.WindowConstants.DO_NOTHING_ON_CLOSE);   // (it's needed while the painter's open)
+    win.addComponentListener(new java.awt.event.ComponentAdapter() {
+      public void componentMoved(java.awt.event.ComponentEvent e) {
+        if (placed != null && !win.getLocation().equals(placed)) dragged = true;
+      }
+    });
     box = new javax.swing.JPanel() {
       protected void paintComponent(java.awt.Graphics g0) {
         paintBox((java.awt.Graphics2D) g0);
@@ -40,18 +51,35 @@ class RunWindow {
     box.addMouseListener(m);
     box.addMouseMotionListener(m);
     win.setContentPane(box);
-    win.setSize(W, H);
+    win.pack();
+    // (over the other windows: when the picture's too tall to leave room under it, RUN goes over its
+    // bottom - and it has no button on the taskbar to bring it back with if it's behind)
+    win.setAlwaysOnTop(true);
+    // till it's put under the picture (placeRunWindow): the bottom middle of the screen
+    java.awt.Rectangle s = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+    placed = new java.awt.Point(s.x + (s.width - win.getWidth()) / 2, s.y + s.height - win.getHeight() - 10);
+    win.setLocation(placed);
     win.setVisible(true);
-    // drawn again five times a second: the buttons change as the painter does
+    // drawn again five times a second: the buttons change as the painter does. And once the output
+    // window's closed, everything goes
     new javax.swing.Timer(200, new java.awt.event.ActionListener() {
-      public void actionPerformed(java.awt.event.ActionEvent e) { box.repaint(); }
+      public void actionPerformed(java.awt.event.ActionEvent e) {
+        box.repaint();
+        if (outputClosed()) {
+          ((javax.swing.Timer) e.getSource()).stop();
+          win.dispose();
+          exit();      // (the painter's own way out: it stops its drawing first, which shutting down waits for)
+        }
+      }
     }).start();
   }
 
   void setLocation(final int x, final int y) {
     javax.swing.SwingUtilities.invokeLater(new Runnable() {
       public void run() {
-        if (win != null) win.setLocation(x, y);
+        if (win == null || dragged) return;
+        placed = new java.awt.Point(x, y);
+        win.setLocation(placed);
       }
     });
   }

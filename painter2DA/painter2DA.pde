@@ -86,8 +86,22 @@ void besidePanel() {
 // changes size. (The output window is placed in pixels, RUN's in the screen's scaled units)
 String runPlacedFor = "";
 
+// whether the output window or the panel's been closed (RUN's window closes everything then: RunWindow)
+boolean outputSeen = false;
+boolean outputClosed() {
+  try {
+    com.jogamp.newt.opengl.GLWindow g = (com.jogamp.newt.opengl.GLWindow) surface.getNative();
+    java.awt.Window p = panel == null ? null : javax.swing.SwingUtilities.getWindowAncestor((java.awt.Component) panel.getSurface().getNative());
+    boolean up = g.isNativeValid() && g.isVisible() && p != null && p.isShowing();
+    if (up) outputSeen = true;
+    return outputSeen && !up;
+  } catch (Exception e) {
+    return false;
+  }
+}
+
 void placeRunWindow() {
-  if (runWindow == null || runWindow.win == null) return;
+  if (runWindow == null || runWindow.win == null || runWindow.dragged) return;
   try {
     com.jogamp.newt.opengl.GLWindow g = (com.jogamp.newt.opengl.GLWindow) surface.getNative();
     String key = g.getX() + " " + g.getY() + " " + g.getSurfaceWidth() + " " + g.getSurfaceHeight();
@@ -96,10 +110,11 @@ void placeRunWindow() {
     java.awt.GraphicsEnvironment ge = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment();
     double ds = ge.getDefaultScreenDevice().getDefaultConfiguration().getDefaultTransform().getScaleX();
     java.awt.Rectangle screen = ge.getMaximumWindowBounds();
-    int x = (int) Math.round((g.getX() + g.getSurfaceWidth() / 2.0) / ds) - runWindow.W / 2;
+    int x = (int) Math.round((g.getX() + g.getSurfaceWidth() / 2.0) / ds) - runWindow.win.getWidth() / 2;
     int y = (int) Math.round((g.getY() + g.getSurfaceHeight() + g.getInsets().getBottomHeight()) / ds) + 4;
-    y = min(y, screen.y + screen.height - runWindow.H);
+    y = min(y, screen.y + screen.height - runWindow.win.getHeight());
     runWindow.setLocation(x, y);
+    println("RUN: under the picture, at " + x + ", " + y);
   } catch (Exception e) {
     println("couldn't put RUN under the window: " + e);
   }

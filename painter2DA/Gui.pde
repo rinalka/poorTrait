@@ -1281,6 +1281,13 @@ public class Panel extends PApplet {
     partsText2 = cp5.addTextlabel("partsText2").setText("").setColorValue(dark);
     put(partsText2, -4, 16);
     onlyWhen("applyOpen&areaParts");
+    // (Zone Bands: a click picks one band, or every band of its level; specks smaller than this go into
+    // the band round them - the Picks tab)
+    row(24);
+    toggle("bandWhole", "a click picks the whole level", false, 0);
+    onlyWhen("applyOpen&areaBands");
+    slider("bandSmallest", "smallest band  (pixels)", 0, 3000, 300).setDecimalPrecision(0);
+    onlyWhen("applyOpen&areaBands");
     row(34);
     areaPickButton = button("areaPickMasses", "PICK ON THE MASSES", 0, 222);
     button("areaClear", "CLEAR", 230, 80);
@@ -3025,6 +3032,7 @@ public class Panel extends PApplet {
     if (when.equals("areaColours")) return areaColours();
     if (when.equals("areaPatches")) return areaPatches();
     if (when.equals("areaParts")) return areaKind() == PICK_PARTS;
+    if (when.equals("areaBands")) return areaKind() == PICK_BANDS;
     if (when.startsWith("map ")) return value(when.substring(4) + "_by") > 0;   // a "by" row with a map chosen
     // (options that do nothing with others as they are)
     if (when.startsWith("follows ")) return value(when.substring(8) + "_follow") > 0;

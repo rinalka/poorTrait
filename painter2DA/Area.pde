@@ -12,6 +12,8 @@
 //   Zone Photo     the places where the zone in the masses' colours (VIEW's "zone (photo)") is one
 //                  of the chosen colours - each of its colours goes with one of SETUP 5's (the Zone tab)
 //   Zone Palette   the same, with the zone in the palette's colours (VIEW's "zone (palette)")
+//   Zone Bands     the zone's bands clicked in the output window: each a stretch of one of its levels
+//                  (its greys - what the ZONE box shows), or every band of a level at once (the Picks tab)
 //   Tri Centers    (SPLATTER only) anywhere, but every drop in the middle of one of the mesh's triangles
 //   Vertices       (SPLATTER only) ... or on one of its corners. Nothing to choose, as All (Splatter tab)
 // The colours are SETUP 5's, chosen in the strip - click to turn each on or off - or with PICK ON
@@ -29,13 +31,14 @@
 //     same way.
 
 // IN AREA's choices, and what each is. -1: not chosen yet
-String[] inAreaNames = { "All", "Masses Color", "Mesh Color", "Masses", "Tris", "Objects", "Face Parts", "Zone", "Tri Centers", "Vertices", "Zone Photo", "Zone Palette" };
+String[] inAreaNames = { "All", "Masses Color", "Mesh Color", "Masses", "Tris", "Objects", "Face Parts", "Zone", "Tri Centers", "Vertices", "Zone Photo", "Zone Palette", "Zone Bands" };
 final int AREA_ALL = 0, AREA_MASS_COLOUR = 1, AREA_MESH_COLOUR = 2, AREA_MASSES = 3, AREA_TRIS = 4, AREA_OBJECTS = 5, AREA_PARTS = 6, AREA_ZONE = 7;
 final int AREA_TRI_CENTERS = 8, AREA_VERTICES = 9;       // (SPLATTER's own: where each drop goes, not a part of the picture)
 final int AREA_ZONE_PHOTO = 10, AREA_ZONE_PALETTE = 11;  // (after them, so older saves' choices stay the same)
+final int AREA_ZONE_BANDS = 12;
 // the order they're shown in
 final int[] AREA_ORDER = { AREA_ALL, AREA_MASS_COLOUR, AREA_MESH_COLOUR, AREA_MASSES, AREA_TRIS, AREA_OBJECTS, AREA_PARTS, AREA_ZONE,
-  AREA_ZONE_PHOTO, AREA_ZONE_PALETTE, AREA_TRI_CENTERS, AREA_VERTICES };
+  AREA_ZONE_PHOTO, AREA_ZONE_PALETTE, AREA_ZONE_BANDS, AREA_TRI_CENTERS, AREA_VERTICES };
 
 // whether IN AREA's choice a is one of SPLATTER's own - where each drop goes
 boolean areaSite(int a) {

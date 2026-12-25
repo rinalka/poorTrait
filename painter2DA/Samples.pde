@@ -69,8 +69,22 @@ byte[] fetchBytes(String url) throws Exception {
   java.net.http.HttpRequest q = java.net.http.HttpRequest.newBuilder(java.net.URI.create(url))
     .header("User-Agent", SAMPLE_AGENT).timeout(java.time.Duration.ofSeconds(40)).GET().build();
   java.net.http.HttpResponse<byte[]> r = sampleClient.send(q, java.net.http.HttpResponse.BodyHandlers.ofByteArray());
+  if (r.statusCode() == 429) {         // (Openverse lets a program without an account ask only so often)
+    String wait = r.headers().firstValue("Retry-After").orElse("");
+    throw new Exception("too many searches for now" + (wait.matches("\\d+") ? " - try again in " + wait + " seconds" : " - try again in a while"));
+  }
   if (r.statusCode() != 200) throw new Exception("HTTP " + r.statusCode());
   return r.body();
+}
+
+// a smaller copy of the picture at url, where the site it's on makes one (Flickr's and Wikimedia's),
+// for the search window's little pictures - fetched from there, not Openverse, which only lets a
+// program ask it so often. (Otherwise the picture itself)
+String smallerUrl(String url) {
+  if (url.contains("staticflickr.com")) return url.replaceAll("_[a-z]\\.jpg$", "_n.jpg");      // (320 across)
+  java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(https?://upload\\.wikimedia\\.org/wikipedia/[^/]+/)([0-9a-f]/[0-9a-f]{2}/)([^/]+)$").matcher(url);
+  if (m.find() && !url.toLowerCase().endsWith(".svg")) return m.group(1) + "thumb/" + m.group(2) + m.group(3) + "/320px-" + m.group(3);
+  return url;
 }
 
 java.awt.image.BufferedImage fetchImage(String url) {
@@ -192,20 +206,33 @@ class SampleSearch {
               update();
             }
           });
-          // their little pictures, one at a time
+          // their little pictures, four at a time, from the sites they're on
+          java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
           for (final Found f : got) {
-            if (no != searchNo) return;
-            java.awt.image.BufferedImage im = fetchImage(f.thumb);
-            if (im == null) continue;
-            float s = min(1, THUMB / (float) max(im.getWidth(), im.getHeight()));
-            final javax.swing.ImageIcon icon = new javax.swing.ImageIcon(im.getScaledInstance(max(1, round(im.getWidth() * s)), max(1, round(im.getHeight() * s)), java.awt.Image.SCALE_SMOOTH));
-            javax.swing.SwingUtilities.invokeLater(new Runnable() {
+            pool.submit(new Runnable() {
               public void run() {
-                f.button.setText(null);
-                f.button.setIcon(icon);
+                if (no != searchNo) return;
+                String small = smallerUrl(f.url);
+                java.awt.image.BufferedImage im = fetchImage(small);
+                if (im == null && !small.equals(f.url)) im = fetchImage(f.url);
+                if (im == null) {
+                  javax.swing.SwingUtilities.invokeLater(new Runnable() {
+                    public void run() { if (f.button.getIcon() == null) f.button.setText("(no picture)"); }
+                  });
+                  return;
+                }
+                float s = min(1, THUMB / (float) max(im.getWidth(), im.getHeight()));
+                final javax.swing.ImageIcon icon = new javax.swing.ImageIcon(im.getScaledInstance(max(1, round(im.getWidth() * s)), max(1, round(im.getHeight() * s)), java.awt.Image.SCALE_SMOOTH));
+                javax.swing.SwingUtilities.invokeLater(new Runnable() {
+                  public void run() {
+                    f.button.setText(null);
+                    f.button.setIcon(icon);
+                  }
+                });
               }
             });
           }
+          pool.shutdown();
         } catch (final Exception e) {
           javax.swing.SwingUtilities.invokeLater(new Runnable() {
             public void run() {
