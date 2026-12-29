@@ -51,6 +51,7 @@ volatile float outputFps = 0;
 int runSeed = 0;
 boolean around = true;       // used by the Field tab: marks go around the form, or across it
 boolean alongOutline = false; // ... or along the outline (MOVEMENT's third choice)
+boolean oneAngle = false;     // ... or every mark at one angle (MOVEMENT's fifth choice: oneAngleNow)
                              // ... or the field (its fourth: alongDesigned, the FieldDesign tab)
 
 String[] blendNames = { "normal", "multiply", "screen", "lightest", "darkest", "add", "subtract" };
@@ -93,6 +94,12 @@ boolean outputClosed() {
     com.jogamp.newt.opengl.GLWindow g = (com.jogamp.newt.opengl.GLWindow) surface.getNative();
     java.awt.Window p = panel == null ? null : javax.swing.SwingUtilities.getWindowAncestor((java.awt.Component) panel.getSurface().getNative());
     boolean up = g.isNativeValid() && g.isVisible() && p != null && p.isShowing();
+    // (Processing hides the output window while its file chooser is open, on Windows: that isn't closing it -
+    // till it's shown again after a photo's chosen, or the chooser's cancelled)
+    if (choosingPhoto) {
+      if (up && photoChosen) choosingPhoto = false;
+      return false;
+    }
     if (up) outputSeen = true;
     return outputSeen && !up;
   } catch (Exception e) {
@@ -192,8 +199,10 @@ void draw() {
   if (panel.setupComplete()) layersReady();     // from then on the window shows them, white to start with
   lookForPaint();            // (for VIEW's list)
   updateColourPreview();     // (the pictures at the top of the panel's COLOUR box - the ColourPreview tab)
+  updateZonePreview();       // (ZONE's strip of the zone - the Zone tab)
   composite();               // the layers into one picture, every frame - layer settings can change any time
   draw2D();
+  drawMapMaking();           // (while a new picture's maps are being made - the Maps tab)
 
   if (saveWanted) {
     saveAll();
@@ -495,6 +504,7 @@ void fieldWays() {
   around = t("around") == 0;
   alongOutline = t("around") == 2;
   alongDesigned = t("around") == 3;
+  oneAngle = t("around") == 4;
   if (alongOutline) outlineFieldReady();
   if (alongDesigned) designedFieldReady();
 }

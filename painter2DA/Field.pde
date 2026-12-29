@@ -45,6 +45,7 @@ void buildField(PImage normals, int blur) {
 // the stroke direction at (x, y) on the photo for the current mode, as { dx, dy, strength }. The
 // field is the normal map's size, which can be smaller than the photo
 float[] fieldAt(float x, float y) {
+  if (oneAngle) return new float[] { cos(oneAngleNow()), sin(oneAngleNow()), 1 };
   if (alongOutline && olineCos != null) return outlineFieldAt(x, y);
   if (alongDesigned && dfCos != null) return designedFieldAt(x, y);
   int fx = (int) (x * fieldW / photo.width), fy = (int) (y * fieldH / photo.height);
@@ -71,6 +72,20 @@ void drawField(float x0, float y0, float s) {
            x0 + (x + f[0] * half) * s, y0 + (y + f[1] * half) * s);
     }
   }
+}
+
+
+// ---------------------------------------------------------------- one angle
+
+// MOVEMENT's "one angle": the tool's angle, 0 degrees to the right and 90 up - as an angle on the
+// picture, whose y goes down
+float oneAngleNow() {
+  return -radians(t("angle"));
+}
+
+// and its "turn along each mark", the same way round (positive: anticlockwise)
+float oneTurnNow() {
+  return -radians(t("turn"));
 }
 
 

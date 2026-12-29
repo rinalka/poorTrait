@@ -85,12 +85,12 @@ public class Panel extends PApplet {
   int[] TOOL_COLOURS = { 0xFFD8C8EE, 0xFFCCB9E7, 0xFFB29AD6, 0xFFC3D8F0, 0xFFB3CDEA, 0xFFA5C2E2, 0xFF91B3D8, 0xFF82A6CE, 0xFFC1ABE0, 0xFFBCA6DA, 0xFFCFABA2, 0xFFCFABA2 };
   int viewBase = 0xFFDCE6F2, mapsBlue = 0xFF9FC1E8, layersBlue = 0xFFC3DAF3;   // VIEW, and its two columns
   int[] layerSection = new int[LAYERS];         // each layer's box
-  // its title line: its place in the stack (B at the bottom, B+1 .. B+6 up), its name in the middle,
+  // its title line: its place in the stack, its name in the middle,
   // and the tool that last painted on it, on the right (that one's moved as its width changes)
   Textlabel[] layerToolText = new Textlabel[LAYERS];
   Row[] layerTitleRow = new Row[LAYERS];
   String[] layerTitleShown = new String[LAYERS];
-  // their colours: reds, LAYER 1 the lightest to LAYER B the darkest
+  // their colours: reds, LAYER 1 (the top) the lightest to LAYER 7 (the bottom) the darkest
   // a layer box's colour shows how the layer is: its own mild red while it's empty, a soft green once
   // it has paint on it, grey while it isn't shown
   int layerFull = 0xFFBCCFB6, layerHidden = 0xFFB4B4B4;
@@ -100,6 +100,8 @@ public class Panel extends PApplet {
   String layerSwapSent = "";         // the stack when a move was sent, till the painter has made it
   int runColumn;                     // RUN's column, at the bottom of column 3
   int[] LAYER_COLOURS = { 0xFFFBE2E0, 0xFFF3CECB, 0xFFEBB9B7, 0xFFE3A5A2, 0xFFDB918D, 0xFFD37C79, 0xFFCB6864 };
+  // ... and the soft green each one turns once it has paint on it: as light or dark as its own red
+  int[] LAYER_GREENS = { 0xFFE1EADE, 0xFFCCDBC8, 0xFFB7CBB1, 0xFFA2BC9C, 0xFF8DAD86, 0xFF789E70, 0xFF64905B };
   int runGreen = 0xFF2E9E48, runGreenHover = 0xFF45B860, runRed = 0xFFCC3B2E, runRedHover = 0xFFE26A5E;
   int orange = 0xFFE08A1E, orangeHover = 0xFFF0A040;
   // the setup boxes (1 SOURCE, 2 MASSES, 3 OUTLINE, 4 MESH, 5 PALETTE GEN, 6 FIELD): their colour blocks, the line under each title, and whether each is done.
@@ -132,6 +134,7 @@ public class Panel extends PApplet {
   Textlabel boxTitle, sourceText, massText, meshText;
   Textlabel copyText;                 // COPY: what it did last
   Textlabel zoneText;                 // the zone: how much of the picture it is
+  Row zonePreviewRow;                 // ZONE's strip of the zone, under its title (drawZonePreview)
   volatile boolean sourceDone, massesDone;
   volatile boolean massesOpen = false;
   float showBefore;                   // put back when the masses box closes
@@ -589,6 +592,10 @@ public class Panel extends PApplet {
     zo.getCaptionLabel().align(ControlP5.RIGHT_OUTSIDE, ControlP5.CENTER).setPaddingX(8);
     register("zoneOpen", zo);
     put(zo, 0, 6);
+    // a strip across the middle of the zone as it is now, with how much of the picture it is under it - like
+    // COLOUR's (made on the painter's side: updateZonePreview, the Zone tab; drawn in drawZonePreview())
+    row(82);
+    zonePreviewRow = cur;
     row(20);
     label("two maps in 24 greys, the second on top", 0);
     onlyWhen("zone");
@@ -617,7 +624,7 @@ public class Panel extends PApplet {
     row(22);
     zoneText = cp5.addTextlabel("zoneText").setText("").setColorValue(dark);
     put(zoneText, -4, 2);
-    onlyWhen("zone");
+    onlyWhen("later");      // (it's under the strip now)
     row(6);
     onlyWhen("zone");
 
@@ -746,7 +753,7 @@ public class Panel extends PApplet {
     for (Row vr : columns.get(columns.size() - 1)) vr.when = vr.when.equals("") ? "noSetupOpen" : vr.when + "&noSetupOpen";
 
     // RUN: at the very bottom of the steps' column (shown as column 3), so no box above can grow over it. One row: RUN (STOP while
-    // it runs), PAUSE (CARRY ON while paused) and SAVE. (The painting speed is at the top of AUTOMATION.)
+    // it runs), PAUSE (CARRY ON while paused) and SAVE. (WIZARD: the painting speed is along the top of the RUN window.)
     runColumn = bottomColumn(1, -1);
     sections++;
     runSection = sections - 1;
@@ -760,7 +767,7 @@ public class Panel extends PApplet {
     if (WIZARD) cur.when = "later";      // (WIZARD: shown in a window of its own, under the output window - the RunWindow tab)
 
     // AUTOMATION (the Automation tab), at the very bottom of column 1, under VIEW (if column 1 doesn't leave
-    // room for its sliders, they're folded away: see layout(); like VIEW it's hidden while a SETUP box is open). At the top the painting speed (how fast it
+    // room for its sliders, they're folded away: see layout(); like VIEW it's hidden while a SETUP box is open). At the top the painting speed (WIZARD: in the RUN window instead; how fast it
     // paints - the window and the panel keep going at full speed). Then the chosen tool's size (or
     // length) moved up and down by a sine wave while it paints, between its shortest and longest -
     // each tool has its own; only the chosen one's shows, with an on / off box like the tools' (red
@@ -768,9 +775,19 @@ public class Panel extends PApplet {
     autoColumn = bottomColumn(0, -1);
     colBottom.set(colBottom.size() - 1, 3);
     inView = true;                       // (not greyed out)
-    header("AUTOMATION");
+    // (its title line has a box like LIGHT's, red shut, green open: everything under it shows while it's open)
+    sections++;
     autoSection = sections - 1;
+    row(31);
+    Row autoTitle = cur;
+    Toggle ao = cp5.addToggle("autoOpen").setSize(20, 20).setValue(false);
+    ao.setColorBackground(toolOff).setColorForeground(toolOffHover).setColorActive(toolOn);
+    ao.setCaptionLabel("AUTOMATION");
+    ao.getCaptionLabel().align(ControlP5.RIGHT_OUTSIDE, ControlP5.CENTER).setPaddingX(8);
+    register("autoOpen", ao);
+    put(ao, 0, 6);
     paceSlider = slider("pace", "painting speed", 0, 1, 1);
+    if (WIZARD) cur.when = "later";    // (WIZARD: it's along the top of the RUN window - the RunWindow tab)
     for (int i = 0; i <= T_SCRAPE; i++) {
       String n = TOOLS[i];
       if (AUTO_TARGET[i].equals("")) continue;          // (FILL: nothing to move)
@@ -805,6 +822,7 @@ public class Panel extends PApplet {
     button("nudge", "NUDGE", 0, 66);
     sliderAt("nudgeAmount", "how far", 0, 1, 0.2, 76, 5, 100);
     row(6);
+    for (Row ar : columns.get(columns.size() - 1)) if (ar != autoTitle) ar.when = ar.when.equals("") ? "autoBox" : ar.when + "&autoBox";
     for (Row ar : columns.get(columns.size() - 1)) ar.when = ar.when.equals("") ? "noSetupOpen" : ar.when + "&noSetupOpen";
     inView = false;
 
@@ -1344,14 +1362,26 @@ public class Panel extends PApplet {
         // (marks go every which way at 0, so which way the form goes, and a map turning it down, do
         // nothing then)
         String followed = steers + "&follows " + n;
+        // (the brush, knife and scrape: "one angle" lays every mark exactly at it, so how closely
+        // they follow means nothing then)
+        boolean exact = i <= 1 || n.equals("scrape");
+        String loose = exact ? "&notOneAngle " + n : "";
         slider(n + "_follow", "follow the form", 0, 1, followDefault[i]);
-        onlyWhen(steers);
+        onlyWhen(steers + loose);
         if (i <= 1) {
           modRow(n + "_follow", 0, 0.5, false);
-          onlyWhen(followed);
+          onlyWhen(followed + loose);
         }
-        radio(n + "_around", new String[] { "around the form", "across it", "along the outline", "the field  (SETUP 6)" }, 2, 0);
+        radio(n + "_around", new String[] { "around the form", "across it", "along the outline", "the field  (SETUP 6)", "one angle" }, 2, 0);
         onlyWhen(followed);
+        // "one angle": every mark goes the same way - 0 to the right, 90 up. The turn bends each
+        // one by that much along its length, the same for all of them
+        slider(n + "_angle", "the angle  (degrees)", 0, 360, 45).setDecimalPrecision(0);
+        onlyWhen(followed + "&oneAngle " + n);
+        if (exact) {
+          slider(n + "_turn", "turn along each mark  (degrees)", -120, 120, 0).setDecimalPrecision(0);
+          onlyWhen(followed + "&oneAngle " + n);
+        }
       }
       curBand = 2;
       row(20);
@@ -1555,13 +1585,18 @@ public class Panel extends PApplet {
       colAt.set(runColumn, 0);
       colAt.set(boxColumn, 1);
       colAt.set(autoColumn, 1);
-      // ZONE, LIGHT, RECOLOUR and MERGE out of VIEW's column into one of their own, and SETUP DONE under RUN
+      // LIGHT, RECOLOUR and MERGE out of VIEW's column into one of their own, and SETUP DONE under RUN
       ArrayList<Row> view = columns.get(viewColumn), boxes = new ArrayList<Row>();
       for (Row vr : view) {
         int s = vr.section;
-        if (s == zoneSection || s == lightSection || s == recolourSection || s == mergeSection) boxes.add(vr);
+        if (s == lightSection || s == recolourSection || s == mergeSection) boxes.add(vr);
       }
       view.removeAll(boxes);
+      // ... and ZONE to the top of VIEW's, over SAMPLES
+      ArrayList<Row> zoneRows = new ArrayList<Row>();
+      for (Row vr : view) if (vr.section == zoneSection) zoneRows.add(vr);
+      view.removeAll(zoneRows);
+      view.addAll(0, zoneRows);
       columns.add(boxes);
       colAt.append(1);
       colBottom.append(1);
@@ -1664,6 +1699,7 @@ public class Panel extends PApplet {
     drawAccentWheel();
     drawAutoWave();
     drawColourPreview();
+    drawZonePreview();
     drawSampleThumbs();
     // a frame round the box of the tool that's on
     int ch = toolSection[max(0, java.util.Arrays.asList(TOOLS).indexOf(editing))];
@@ -1773,7 +1809,7 @@ public class Panel extends PApplet {
     if (WIZARD) wzColours();
     // VIEW's layers: an empty one's box is white (grey while it's hidden) - and the layer boxes' colours
     for (int i = 0; i < LAYERS; i++) {
-      blockColour[layerSection[i]] = value("layerOn" + i) < 0.5 ? layerHidden : layerEmpty[i] ? LAYER_COLOURS[i] : layerFull;
+      blockColour[layerSection[i]] = value("layerOn" + i) < 0.5 ? layerHidden : layerEmpty[i] ? LAYER_COLOURS[i] : LAYER_GREENS[i];
       Toggle t = (Toggle) all.get("layerOn" + i);
       t.setColorActive(layerEmpty[i] ? color(255) : color(110, 170, 240)).setColorBackground(layerEmpty[i] ? color(150) : color(60));
       t.setCaptionLabel(LAYER_NAMES[i] + "   " + (layerEmpty[i] ? "empty" : t.getValue() > 0.5 ? "shown" : "hidden"));
@@ -1821,7 +1857,8 @@ public class Panel extends PApplet {
     fill(220);
     textAlign(LEFT, CENTER);
     if (!mapStatus.equals("")) {
-      text(mapStatus, 16, height - 14);
+      int s = (int) ((System.currentTimeMillis() - mapMakingSince) / 1000);
+      text(mapStatus + (mapMaking ? "      " + s / 60 + ":" + nf(s % 60, 2) + "  (about 2 minutes)" : ""), 16, height - 14);
       return;
     }
     String state = isRunning ? (isPaused ? (value("showWhat") > 0 ? "paused  (showing a map)" : passFinished ? "finished - paused" : "paused") : "painting") : runWaiting ? "waiting for the masses" : "stopped";
@@ -2033,8 +2070,9 @@ public class Panel extends PApplet {
     ControllerInterface around = all.get(editing + "_around");
     ControllerInterface start = all.get(editing + "_startAt");
     if (start == null) return "";
-    String[] ways = { "around the form", "across the form", "along the outline", "along the field" };
-    String way = around == null ? "" : ways[constrain((int) around.getValue(), 0, 3)] + ",   ";
+    String[] ways = { "around the form", "across the form", "along the outline", "along the field", "one angle" };
+    int w = around == null ? 0 : constrain((int) around.getValue(), 0, 4);
+    String way = around == null ? "" : ways[w] + (w == 4 ? " " + round(value(editing + "_angle")) + "\u00b0" : "") + ",   ";
     int s = max(0, (int) start.getValue());
     String at = ((RadioButton) start).getItem(s).getCaptionLabel().getText();
     if (at.startsWith("weighted")) at = "weighted by " + mapNames[constrain((int) value(editing + "_startMap"), 0, mapNames.length - 1)];
@@ -2520,6 +2558,25 @@ public class Panel extends PApplet {
     textSize(12);
   }
 
+  // ZONE's strip of the zone (zonePreview), with what it is under it
+  void drawZonePreview() {
+    if (zonePreviewRow == null || zonePreviewRow.y < 0 || block[zoneSection] == null) return;
+    float x = block[zoneSection][0], y = zonePreviewRow.y + 2;
+    PImage z = zonePreview;
+    noStroke();
+    fill(255);
+    rect(x, y, 310, 57);
+    if (z != null) image(z, x, y, 310, 57);
+    noFill();
+    stroke(dark, 120);
+    strokeWeight(1);
+    rect(x, y, 310, 57);
+    noStroke();
+    textAlign(LEFT, BASELINE);
+    fill(dark);
+    text(z == null ? "no zone yet  (it's made from the maps)" : zoneStatus.replace("the zone:  ", ""), x, y + 72);
+  }
+
   void drawColourPreview() {
     if (!WIZARD) return;
     PImage a = pickPreview, b = carryPreview;
@@ -2957,6 +3014,7 @@ public class Panel extends PApplet {
     if (when.equals("light")) return value("lightOpen") > 0.5;
     if (when.equals("zone")) return value("zoneOpen") > 0.5;
     if (when.equals("merge")) return value("mergeOpen") > 0.5;
+    if (when.equals("autoBox")) return value("autoOpen") > 0.5;
     if (when.startsWith("lightLayer ")) return round(value("lightLayer")) == Integer.parseInt(when.substring(11));
     if (when.equals("recolourLayers")) return recolourKind == 0;
     if (when.equals("recolourPal")) return recolourKind > 0 && value("recolourOpen") > 0.5;
@@ -3036,6 +3094,8 @@ public class Panel extends PApplet {
     if (when.startsWith("map ")) return value(when.substring(4) + "_by") > 0;   // a "by" row with a map chosen
     // (options that do nothing with others as they are)
     if (when.startsWith("follows ")) return value(when.substring(8) + "_follow") > 0;
+    if (when.startsWith("oneAngle ")) return value(when.substring(9) + "_around") == 4;
+    if (when.startsWith("notOneAngle ")) return value(when.substring(12) + "_around") != 4;
     if (when.startsWith("picksUp ")) return value(when.substring(8) + "_pickup") != PICK_RANDOM;
     if (when.startsWith("startMapped ")) return value(when.substring(12) + "_startMap") > 0;
     if (when.startsWith("jitters ")) return jitters(when.substring(8));
@@ -3847,12 +3907,34 @@ public class Panel extends PApplet {
       return;
     }
     String c = n.equals("pauseRun") ? "pause" : isRunning || runWaiting ? "stop" : "run";
+    if (c.equals("stop") && !stopConfirmed()) return;
     // while picking on a map: the picking ends, and it's done once the painting's back (see draw())
     if (picking != PICK_NONE && value("showWhat") == pickMapShown) {
       picking = PICK_NONE;
       afterPicking = c;
     }
     else command(c);
+  }
+
+  // STOP: "are you sure?" - yes or no, over the RUN window (on Swing's thread, and waited for)
+  boolean stopConfirmed() {
+    final boolean[] yes = { false };
+    Runnable ask = new Runnable() {
+      public void run() {
+        java.awt.Component over = runWindow != null ? runWindow.win : null;
+        yes[0] = javax.swing.JOptionPane.showConfirmDialog(over, "Stop the painting?", "Are you sure?",
+          javax.swing.JOptionPane.YES_NO_OPTION, javax.swing.JOptionPane.QUESTION_MESSAGE) == javax.swing.JOptionPane.YES_OPTION;
+      }
+    };
+    if (javax.swing.SwingUtilities.isEventDispatchThread()) ask.run();
+    else {
+      try {
+        javax.swing.SwingUtilities.invokeAndWait(ask);
+      } catch (Exception e) {
+        return false;
+      }
+    }
+    return yes[0];
   }
 
   // whether a tool is switched on

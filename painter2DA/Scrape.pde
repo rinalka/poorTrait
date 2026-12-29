@@ -48,6 +48,7 @@ void paintScrapes() {
 
 // the direction a scrape goes: along the form, turned by up to 90 degrees as "follow" drops
 float scrapeAngle(float x, float y) {
+  if (oneAngle) return oneAngleNow();          // MOVEMENT's "one angle": every one exactly at it
   float[] f = fieldAt(x, y);
   float turn = random(-1, 1) * (1 - t("follow")) * HALF_PI;
   float a = f[2] > 0.05 ? atan2(f[1], f[0]) + turn : random(TWO_PI);
@@ -74,13 +75,18 @@ void scratch(PGraphics m, float x, float y) {
   float heading = scrapeAngle(x, y), turning = 0, seed = random(1000);
   int steps = max(2, round(len / 3));
   float stepLen = len / steps;
+  // "one angle": no wandering, just the same turn on every one, centred on the angle
+  if (oneAngle) heading -= oneTurnNow() / 2;
   m.fill(255, 255 * t("strength"));
   m.beginShape(TRIANGLES);
   float pax = 0, pay = 0, pbx = 0, pby = 0;
   for (int st = 0; st <= steps; st++) {
     if (st > 0) {
-      turning = turning * 0.8 + randomGaussian() * 0.015;
-      heading += turning;
+      if (oneAngle) heading += oneTurnNow() / steps;
+      else {
+        turning = turning * 0.8 + randomGaussian() * 0.015;
+        heading += turning;
+      }
       x += cos(heading) * stepLen;
       y += sin(heading) * stepLen;
     }

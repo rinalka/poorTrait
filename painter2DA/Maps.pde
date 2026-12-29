@@ -20,6 +20,7 @@ int mapSize = 0;                   // the map maker keeps a new photo this big (
 float mapScale = 0.25;             // ... and makes its maps this share of that
 volatile String mapStatus = "";    // what the map maker is doing, for the status line
 volatile boolean mapMaking = false;
+long mapMakingSince;               // (System.currentTimeMillis) when the map maker started, for how long it's been
 // ("zone" is the ZONE box's, in its greys - the Zone tab)
 String[] mapNames = { "none", "importance", "curvature", "depth", "light", "photo lightness", "saturation", "zone" };
 String[] mapFiles = { null, "importance.png", "curvature.png", "depth.png", "light_shaded.png", "light_photo.png", null, null };
@@ -60,11 +61,16 @@ boolean hasMaps(String name) {
 // "open a picture ...": choose a photo
 void openPicture() {
   if (mapMaking) return;
+  choosingPhoto = true;       // (the output window's hidden while the chooser's open - not closed: outputClosed)
+  photoChosen = false;
   selectInput("Choose a photo", "pictureChosen", new java.io.File(sketchPath("..") + "/x.jpg"));
 }
 
 // (on selectInput's own thread) a photo was chosen: load it, or make its maps first
+volatile boolean choosingPhoto = false, photoChosen = false;
+
 void pictureChosen(java.io.File f) {
+  photoChosen = true;         // (chosen or not: the chooser's shut, and the output window's shown again)
   if (f == null) return;
   String name = f.getName();
   if (name.lastIndexOf('.') > 0) name = name.substring(0, name.lastIndexOf('.'));
@@ -75,6 +81,7 @@ void pictureChosen(java.io.File f) {
 // the map maker on a photo, in a thread of its own; when it's done, the picture is loaded
 void makeMaps(final java.io.File photoFile, final String name) {
   mapMaking = true;
+  mapMakingSince = System.currentTimeMillis();
   mapStatus = "making maps for " + name + " ...";
   new Thread(new Runnable() {
     public void run() {
@@ -90,7 +97,8 @@ void makeMaps(final java.io.File photoFile, final String name) {
         String line;
         while ((line = r.readLine()) != null) {
           println("map maker: " + line);
-          if (line.trim().length() > 0) {
+          // (its steps are the lines it indents - not the models' loading bars and warnings, or where it put them)
+          if (line.startsWith("  ") && line.trim().length() > 0 && !line.trim().startsWith("->")) {
             last = line.trim();
             mapStatus = "making maps for " + name + ":  " + last;
           }
@@ -107,6 +115,26 @@ void makeMaps(final java.io.File photoFile, final String name) {
       mapMaking = false;
     }
   }).start();
+}
+
+// while the map maker's working: a band across the top of the output window saying so - what it's doing,
+// and for how long (it takes a couple of minutes, some of its steps a minute or more with nothing new to say)
+void drawMapMaking() {
+  if (!mapMaking) return;
+  pushStyle();
+  float ts = max(14, width / 45.0);
+  noStroke();
+  fill(20, 40, 90, 225);
+  rect(0, 0, width, ts * 3.6);
+  fill(255);
+  textAlign(LEFT, CENTER);
+  textSize(ts);
+  text("making the maps for the new picture  -  about 2 minutes", ts, ts * 1.2);
+  textSize(ts * 0.8);
+  int s = (int) ((System.currentTimeMillis() - mapMakingSince) / 1000);
+  String step = mapStatus.indexOf(":  ") >= 0 ? mapStatus.substring(mapStatus.indexOf(":  ") + 3) : "starting ...";
+  text(step + "      " + s / 60 + ":" + nf(s % 60, 2), ts, ts * 2.5);
+  popStyle();
 }
 
 // the output window's size for a picture w x h: windowScale times it, but no bigger than the room

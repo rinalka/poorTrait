@@ -237,6 +237,29 @@ float[] zoneStart() {
   return null;
 }
 
+// ZONE's picture on the panel: a strip across the middle of the zone, as the output window shows it
+// (greys, or the shades), the same part of the picture as COLOUR's strip. Made again when the zone or
+// its shades change; the panel draws it (drawZonePreview in the Gui tab)
+volatile PImage zonePreview;
+String zonePreviewFor = "";
+
+void updateZonePreview() {
+  if (panel == null || !panel.ready || photo == null) return;
+  for (int m = 1; m <= 4; m++) if (maps[m] == null) return;     // (the maps it's made from)
+  if (!zoneReady() || zoneImage == null) return;
+  int shade = constrain((int) v("zoneShade"), ZONE_GREYS, ZONE_PALETTE);
+  boolean tinted = shade != ZONE_GREYS && zoneTintReady(shade);
+  PImage src = tinted ? zoneTintView[shade] : zoneImage;
+  String key = zoneFor + " " + shade + " " + (tinted ? zoneTintFor[shade] : "");
+  if (key.equals(zonePreviewFor)) return;
+  zonePreviewFor = key;
+  int rw = max(1, round(photo.width * 0.42)), rh = max(1, round(rw * PREVIEW_H / (float) PREVIEW_W));
+  int rx = (photo.width - rw) / 2, ry = round(constrain(photo.height * 0.45 - rh / 2.0, 0, max(0, photo.height - rh)));
+  PImage a = src.get(rx, ry, rw, rh);
+  a.resize(PREVIEW_W, PREVIEW_H);
+  zonePreview = a;
+}
+
 // whether the output window shows the zone: while the ZONE box is open
 boolean zoneShowing() {
   return v("zoneOpen") > 0.5;

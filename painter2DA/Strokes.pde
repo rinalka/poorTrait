@@ -9,6 +9,10 @@ void paintStroke(PGraphics g, float x, float y, float len, float wid, float foll
   float turn = random(-1, 1) * (1 - follow) * HALF_PI;
   float startAngle = f[2] > 0.05 ? atan2(f[1], f[0]) + turn : random(TWO_PI);
   if (random(1) < 0.5) startAngle += PI;            // strokes can go either way along the field
+  // MOVEMENT's "one angle": every stroke the same way, turning by the same amount along it - from
+  // half the turn one side of the angle to half the other, so from end to end it's at the angle
+  float oneTurn = oneTurnNow();
+  if (oneAngle) startAngle = oneAngleNow() - oneTurn / 2;
   float hx = cos(startAngle), hy = sin(startAngle);
 
   // walk along the field
@@ -19,6 +23,12 @@ void paintStroke(PGraphics g, float x, float y, float len, float wid, float foll
   px[0] = x;
   py[0] = y;
   for (int s = 1; s <= steps; s++) {
+    if (oneAngle) {
+      float h = startAngle + oneTurn * (s - 0.5) / steps;
+      px[s] = px[s - 1] + cos(h) * stepLen;
+      py[s] = py[s - 1] + sin(h) * stepLen;
+      continue;
+    }
     f = fieldAt(px[s - 1], py[s - 1]);
     // the field has no front or back - pick the way that's closest to where we're heading
     float tx = cos(atan2(f[1], f[0]) + turn), ty = sin(atan2(f[1], f[0]) + turn);

@@ -22,6 +22,7 @@ void paintKnife(PGraphics g, float cx, float cy, float len, float wid, float fol
   float turn = random(-1, 1) * (1 - follow) * HALF_PI;
   float angle = f[2] > 0.05 ? atan2(f[1], f[0]) + turn : random(TWO_PI);
   if (random(1) < 0.5) angle += PI;
+  if (oneAngle) angle = oneAngleNow();          // MOVEMENT's "one angle": every one exactly at it
   Blade b = new Blade(cx, cy, angle, len, wid);
 
   // colours: the main one is the average under the mark, so it's nearly flat
@@ -112,6 +113,9 @@ class Blade {
     x0 = cx - dx * len / 2;
     y0 = cy - dy * len / 2;
     bend = random(-0.08, 0.08);
+    // MOVEMENT's "one angle": bent by its turn, the same for every mark. (The bend is a sideways
+    // push of bend * len * sin(PI u), which turns the line by about 2 PI bend from end to end)
+    if (oneAngle) bend = -oneTurnNow() / TWO_PI;
     samples = (int) random(8, 16);
     ridgeSide = random(1) < 0.5 ? 1 : -1;
     leaf = allowLeaf && random(1) < t("leaf");

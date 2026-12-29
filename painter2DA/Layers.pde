@@ -1,8 +1,7 @@
 // Layers: the painting is seven see-through layers, one on top of another, combined every frame
 // into `canvas` - the picture you see, and that wet paint picks up from.
 //
-// They're 1 - 7, all alike (6 and 7 took the places of painter2D's canvas and backdrop,
-// so they start at the bottom). Under them all is plain white, which shows wherever every layer is
+// They're 1 - 7, all alike, and start stacked 1 at the top down to 7 at the bottom. Under them all is plain white, which shows wherever every layer is
 // see-through. The layers start empty: the tools paint on them, and COPY (the Copy tab) lays any
 // of VIEW's maps on one - that's how a painting starts on the photo or the masses.
 // They're stacked in `layerOrder`, and VIEW's LAYERS list can change the order, and hides and shows
@@ -35,7 +34,8 @@ volatile String[] layerToolKind = { "", "", "", "", "", "", "" };
 String[] layerBlendNames = { "normal", "multiply", "screen", "add", "lightest" };
 // the stack, bottom first: which layer is in each place. VIEW's LAYERS list moves them up and
 // down; a layer keeps its paint, its settings and the tools that paint on it wherever it goes
-volatile int[] layerOrder = { LAYER_7, LAYER_6, 0, 1, 2, 3, 4 };
+// (they start in order: 1 at the top down to 7 at the bottom)
+volatile int[] layerOrder = { LAYER_7, LAYER_6, 4, 3, 2, 1, 0 };
 // the shaders for a layer's shadow and its lit edges (in data), and which way up the
 // layers' textures are when they're drawn through them
 PShader boxShadow, boxRim;
