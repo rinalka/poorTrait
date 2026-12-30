@@ -3,7 +3,7 @@
 //
 // The lines are found once for the picture, in the photo itself (no maps needed):
 //   - the photo in grey, stretched so its darkest and lightest parts go from black to white
-//   - blurred a little and a little more ("line size": how fine or broad the lines it finds are);
+//   - blurred a little and a little more ("edges to find": how fine or broad the lines it finds are);
 //     the first take away from the second leaves the thin dark lines and the dark side of every
 //     edge - an eyelid, the line of the lips, a curl, a fold, the edge of a face against the wall
 //   - kept where that's dark enough ("how much detail": more lets fainter lines in), and where
@@ -11,10 +11,10 @@
 //   - thinned to lines one pixel wide, and those followed into strokes, end to end
 //   - strokes shorter than "leave out lines under" left out, the rest smoothed ("smoothness": drawSmooth)
 // The strokes are then drawn one after another, from the longest, each time going on to the
-// nearest one not drawn yet - by a pen, "speed" pixels a frame, with the hand's wobble and
-// pressure as OUTLINE's (the Outline tab). The darker a line is in the photo, the thicker it's drawn
-// ("darker lines thicker"), and each one thins at its ends. It draws only in its IN AREA.
-// Each stroke is put down by the pen, brush or knife (the Nib tab). "passes" draws it all again, a little off; "start again when done" keeps on going.
+// nearest one not drawn yet - by the pen, brush or knife (the Nib tab), "speed" pixels a frame, with
+// the hand's wobble and pressure as OUTLINE's (the Outline tab). The darker a line is in the photo,
+// the thicker it's drawn ("darker lines thicker"), and each one thins at its ends. It draws only in
+// its IN AREA. "passes" draws it all again, a little off; "start again when done" keeps on going.
 
 float[] drawX, drawY;              // every stroke, one after another, a point every 2 pixels
 int[] drawFirst, drawLast;         // for each point, the first and last points of its stroke

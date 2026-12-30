@@ -359,7 +359,7 @@ void startPass() {
 
 // whether the tool now in use, which has just painted, has nothing left to do till CARRY ON: the grid
 // has been all the way (and the lines still being drawn are done), every piece is filled, the outline
-// is drawn, the creases are, or PENCIL has gone round all the area's edges. The other ways to start go on for ever
+// is drawn, the creases are, or LINES has gone round all the area's edges. The other ways to start go on for ever
 boolean passOver() {
   if (tool.equals("fill")) return fillPieces != null && fillOrder.size() > 0 && fillNext > fillOrder.size();
   if (tool.equals("outline") && t("from") == 1) return drawingOver();

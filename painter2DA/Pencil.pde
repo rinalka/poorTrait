@@ -23,7 +23,7 @@
 //                     the pass is over and it pauses - CARRY ON goes round again. (With IN AREA's
 //                     All there are no such edges: it traces the map's)
 //
-// The pen's line is grainy: how much colour it leaves is broken up by a paper grain that stays
+// The pen's line is grainy (paperGrain below; the Nib tab uses it): how much colour it leaves is broken up by a paper grain that stays
 // put, so lines going over the same place catch the same grain, and it changes with pressure as
 // the hand presses harder and lighter.
 // "Hatching" adds groups of short parallel strokes in the dark parts.

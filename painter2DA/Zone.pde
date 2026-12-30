@@ -1,6 +1,6 @@
-// Zone: a picture made from two of the maps, set in the panel's ZONE box (above LIGHT) - used by IN
+// Zone: a picture made from two of the maps, set in the panel's ZONE box (in column 1, under MERGE) - used by IN
 // AREA's "Zone" (the Area tab), MOVEMENT's "start at: in zone" (the Marks tab), carry's expChunk and
-// expTwo, and as a map of its own, "zone", in the map lists: the pencil's and FLOW's (to steer them),
+// expTwo, and as a map of its own, "zone", in the map lists: LINES' and FLOW's (to steer them),
 // the "by" rows and START AT's "weighted by map" - in its greys as the ZONE box shows it (mapAt,
 // zoneValue below).
 //
