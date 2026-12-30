@@ -16,27 +16,28 @@ boolean gridOver = false;    // the tool painting asked its grid for a spot this
 void restartGrid() {
   gridAt.clear();
   restartFill();       // (and FILL's pieces - the Fill tab)
-  newPencilRound();    // (and PENCIL's round of the area's edges - the Pencil tab)
+  newPencilRound();    // (and LINES' round of the area's edges - the Pencil tab)
 }
 
 // The tools (the panel's column 2), in the order they paint. Each has its own settings - its
 // shape in its box, and its MOVEMENT, COLOUR and APPLY - named with the tool's name in front:
 // "knife_size", "splat_drops" ... `tool` is the one painting now, and t("size") reads its setting.
-String[] TOOLS = { "brush", "knife", "splat", "line", "pencil", "flow", "outline", "draw", "sponge", "fill", "scrape", "copy" };
-String[] toolTitles = { "BRUSH", "PALETTE KNIFE", "SPLATTER", "LINES", "PENCIL", "FLOW", "OUTLINE", "LINE DRAWING", "SPONGE", "FILL", "SCRAPE", "COPY" };
+String[] TOOLS = { "brush", "knife", "splat", "line", "flow", "outline", "sponge", "fill", "scrape", "copy" };
+String[] toolTitles = { "BRUSH", "PALETTE KNIFE", "SPLATTER", "LINES", "FLOW", "OUTLINE", "SPONGE", "FILL", "SCRAPE", "COPY" };
 // the first PAINT_TOOLS of them put paint on. SCRAPE takes it off, and COPY (first on the panel) isn't
 // a mark maker at all: it lays a map on a layer when its button's pressed (the Copy tab)
-final int PAINT_TOOLS = 10, T_SCRAPE = 10, T_COPY = 11;
+final int PAINT_TOOLS = 8, T_SCRAPE = 8, T_COPY = 9;
 // the kinds of the tools that have them (each its "kind" setting, chosen at the top of its box)
 String[] FILL_KINDS = { "solid colour", "brush", "knife", "texture", "watercolour", "perlin noise", "noise lines", "shade" };
-String[] LINE_KINDS = { "wandering", "creases" };
-String[] PENCIL_KINDS = { "trace the edges", "flow from the map", "wander", "trace the area's edges" };
-String[] OUTLINE_KINDS = { "face", "objects" };
+String[] LINE_KINDS = { "wander", "darkest creases", "trace the edges", "flow from the map", "trace the area's edges" };
+String[] OUTLINE_KINDS = { "face", "objects" };     // (SETUP 3's: what the outline is of)
+String[] OUTLINE_FROM = { "the outline  (SETUP 3)", "line drawing" };
 
 // which kind tool i is set to, or "" for a tool without kinds
 String toolKind(int i) {
   String n = TOOLS[i];
-  String[] names = n.equals("fill") ? FILL_KINDS : n.equals("line") ? LINE_KINDS : n.equals("pencil") ? PENCIL_KINDS
+  if (n.equals("outline") && v("outline_from") == 1) return "line drawing";
+  String[] names = n.equals("fill") ? FILL_KINDS : n.equals("line") ? LINE_KINDS
     : n.equals("outline") ? OUTLINE_KINDS : n.equals("scrape") ? scrapeNames : null;
   int k = (int) v(n + "_kind");
   return names == null || k < 0 || k >= names.length ? "" : names[k];
@@ -168,23 +169,29 @@ Paint newPaint(float alpha) {
   }
   if (p.textured()) {
     boolean fromCanvas = p.pickup == 1 || (p.pickup == 2 && random(1) < p.mix);
-    p.tex = fromCanvas && canvasSnap != null ? canvasSnap : p.pickup == 3 && massesImg != null ? massesImg
-      : p.pickup == PICK_MESH && meshImg != null ? meshImg : photo;
-    if (p.pickup == PICK_PALETTE) {
-      PImage m = paletteMatchedMasses();
-      p.tex = m != null ? m : massesImg != null ? massesImg : photo;
-    }
-    if (p.pickup == PICK_MESH_PALETTE) {
-      PImage m = paletteMatchedMesh();
-      p.tex = m != null ? m : meshImg != null ? meshImg : photo;
-    }
-    if (p.pickup == PICK_ZONE_PHOTO || p.pickup == PICK_ZONE_PALETTE) {
-      int shade = p.pickup == PICK_ZONE_PHOTO ? ZONE_PHOTO : ZONE_PALETTE;
-      p.tex = zoneTintReady(shade) ? zoneTintPick[shade] : photo;
-    }
+    p.tex = chunkSource(p.pickup, fromCanvas);
     if (p.carry == EXP_CHUNK) p.tex = expandedTex(p.tex, fromCanvas);     // (the Zone tab)
   }
   return p;
+}
+
+// the picture a chunk of paint is taken from, for "pick up from" (fromCanvas: the canvas, for the
+// canvas or - this time - the mix)
+PImage chunkSource(int pickup, boolean fromCanvas) {
+  if (pickup == PICK_PALETTE) {
+    PImage m = paletteMatchedMasses();
+    return m != null ? m : massesImg != null ? massesImg : photo;
+  }
+  if (pickup == PICK_MESH_PALETTE) {
+    PImage m = paletteMatchedMesh();
+    return m != null ? m : meshImg != null ? meshImg : photo;
+  }
+  if (pickup == PICK_ZONE_PHOTO || pickup == PICK_ZONE_PALETTE) {
+    int shade = pickup == PICK_ZONE_PHOTO ? ZONE_PHOTO : ZONE_PALETTE;
+    return zoneTintReady(shade) ? zoneTintPick[shade] : photo;
+  }
+  return fromCanvas && canvasSnap != null ? canvasSnap : pickup == 3 && massesImg != null ? massesImg
+    : pickup == PICK_MESH && meshImg != null ? meshImg : photo;
 }
 
 // What a brush carries, and how it puts it down.

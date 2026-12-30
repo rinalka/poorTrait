@@ -1,4 +1,4 @@
-// LINES' second kind, "creases" (TEST1's black line, brought back): the very darkest parts of the
+// LINES' kind "darkest creases" (TEST1's black line, brought back): the very darkest parts of the
 // light map - its creases: eyelids, nostrils, the mouth, the hair's curls - as spots a few pixels apart
 // along the middle of each crease. Or ("zone boundaries") the lines between the zone's levels (the ZONE
 // box, the Zone tab): wherever one level meets another, or the zone meets what's outside it. Then, like the other lines, so many a frame (lines per frame), each
@@ -37,9 +37,6 @@ void paintCreases(PGraphics g) {
   if (creaseLeft == 0) return;
   int n = countFor(t("rate"));
   if (n == 0) return;
-  g.noFill();
-  g.strokeJoin(ROUND);
-  g.strokeCap(ROUND);
   for (int i = 0; i < n && creaseLeft > 0; i++) creaseLine(g);
 }
 
@@ -164,17 +161,10 @@ void creaseLine(PGraphics g) {
     at = next;
   }
   int n = px.size();
-  float x0 = px.get(0), y0 = py.get(0);
-  g.stroke(systemColour(x0, y0), toolAlpha(x0, y0));
-  g.strokeWeight(t("width"));
-  if (n == 1) {
-    g.point(x0, y0);
-    return;
-  }
-  // a smooth curve, each spot pulled a little towards its neighbours when they're close
+  if (n < 2) return;              // (a spot on its own: nothing to draw along)
+  // a smooth line, each spot pulled a little towards its neighbours when they're close ...
   float near = CREASE_STEP * 4;
-  g.beginShape();
-  g.curveVertex(x0, y0);
+  float[] sx = new float[n], sy = new float[n];
   for (int k = 0; k < n; k++) {
     int a = max(0, k - 1), b = min(n - 1, k + 1);
     float x = px.get(k), y = py.get(k);
@@ -182,8 +172,30 @@ void creaseLine(PGraphics g) {
       x = (px.get(a) + 2 * x + px.get(b)) / 4;
       y = (py.get(a) + 2 * y + py.get(b)) / 4;
     }
-    g.curveVertex(x, y);
+    sx[k] = x;
+    sy[k] = y;
   }
-  g.curveVertex(px.get(n - 1), py.get(n - 1));
-  g.endShape();
+  // ... gone along a couple of pixels at a time by the pen, brush or knife (the Nib tab)
+  FloatList lx = new FloatList(), ly = new FloatList();
+  lx.append(sx[0]);
+  ly.append(sy[0]);
+  float total = 0;
+  for (int k = 1; k < n; k++) {
+    float d = dist(sx[k - 1], sy[k - 1], sx[k], sy[k]);
+    int m = max(1, ceil(d / 2));
+    for (int q = 1; q <= m; q++) {
+      lx.append(lerp(sx[k - 1], sx[k], q / (float) m));
+      ly.append(lerp(sy[k - 1], sy[k], q / (float) m));
+    }
+    total += d;
+  }
+  Nib nib = new Nib(sx[0], sy[0], total, false);
+  int m = lx.size();
+  float gone = 0;
+  for (int k = 0; k < m; k++) {
+    int a = max(0, k - 1), b = min(m - 1, k + 1);
+    float dx = lx.get(b) - lx.get(a), dy = ly.get(b) - ly.get(a), d = max(0.001, sqrt(dx * dx + dy * dy));
+    if (k > 0) gone += dist(lx.get(k - 1), ly.get(k - 1), lx.get(k), ly.get(k));
+    nib.to(g, lx.get(k), ly.get(k), -dy / d, dx / d, t("width") / 2, gone, k > 0, 1);
+  }
 }

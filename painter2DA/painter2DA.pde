@@ -353,7 +353,7 @@ void startPass() {
   passFinished = false;
   restartGrid();
   if (outlinePass >= (int) v("outline_passes")) outlineRestart = true;
-  if (drawPass >= (int) v("draw_passes")) drawRestart = true;
+  if (drawPass >= (int) v("outline_passes")) drawRestart = true;
   if (creaseX != null && creaseLeft == 0) resetCreases();
 }
 
@@ -362,14 +362,15 @@ void startPass() {
 // is drawn, the creases are, or PENCIL has gone round all the area's edges. The other ways to start go on for ever
 boolean passOver() {
   if (tool.equals("fill")) return fillPieces != null && fillOrder.size() > 0 && fillNext > fillOrder.size();
+  if (tool.equals("outline") && t("from") == 1) return drawingOver();
   if (tool.equals("outline")) {
     return outlineX != null && outlineX.length >= 2 && t("loop") < 0.5 && outlinePass >= (int) t("passes");
   }
-  if (tool.equals("draw")) return drawingOver();
-  if (tool.equals("line") && t("kind") == 1 && creaseX != null && creaseX.length > 0 && creaseLeft == 0) return true;
-  if (tool.equals("pencil") && pencilOnArea && t("startAt") != 3) return pencilRoundOver();
+  boolean creases = t("kind") == LK_CREASES;
+  if (tool.equals("line") && creases && creaseX != null && creaseX.length > 0 && creaseLeft == 0) return true;
+  if (tool.equals("line") && !creases && pencilOnArea && t("startAt") != 3) return pencilRoundOver();
   if (!gridOver) return false;
-  if (tool.equals("pencil")) return pencils.isEmpty();
+  if (tool.equals("line") && !creases) return pencils.isEmpty();
   if (tool.equals("flow")) return flows.isEmpty();
   return true;
 }
@@ -435,10 +436,11 @@ void paintFrame() {
       }
       else if (TOOLS[i].equals("splat")) paintSplatters(g);
       else if (TOOLS[i].equals("line")) paintLines(g);
-      else if (TOOLS[i].equals("pencil")) paintPencils(g);
       else if (TOOLS[i].equals("flow")) paintFlows(g);
-      else if (TOOLS[i].equals("outline")) paintOutline(g);
-      else if (TOOLS[i].equals("draw")) paintDrawing(g);
+      else if (TOOLS[i].equals("outline")) {
+        if (t("from") == 1) paintDrawing(g);         // the line drawing (the Drawing tab)
+        else paintOutline(g);
+      }
       else if (TOOLS[i].equals("fill")) paintFills(g);
       else paintSponges(g);
       g.blendMode(BLEND);

@@ -1,5 +1,5 @@
-// Pencil: lines that grow a little every frame, as if someone were sketching with a coloured
-// pencil - the panel's PENCIL box.
+// Pencil: LINES' kinds that grow a little every frame, as if someone were sketching - all but the
+// creases (the Lines tab). Each line is put down by the pen, brush or knife (the Nib tab).
 //
 // A few pencils are on the paper at once, and each moves on by "speed" pixels a frame until its
 // line is "line length" long; then it lifts, and (with "passes" above 1) goes down again close to
@@ -14,7 +14,8 @@
 //                     direction (dark 0 degrees, light all the way round), and the pencil keeps
 //                     turning towards it - swirls that follow the map's light and dark
 //   wander            postContemp's random walk: a new direction to turn towards every so often,
-//                     and pulled along the form as much as MOVEMENT's "follow the form" says
+//                     how far round as "wander" says, and pulled along the form as much as
+//                     MOVEMENT's "follow the form" says. "broken": now and then it lifts for a bit
 //   trace the area's  as "trace the edges", but round the edges of IN AREA's part of the picture (the
 //   edges             objects, masses ... picked) instead of a map's. Each line starts somewhere on
 //                     those edges that hasn't been drawn yet, so every piece picked gets drawn
@@ -22,17 +23,15 @@
 //                     the pass is over and it pauses - CARRY ON goes round again. (With IN AREA's
 //                     All there are no such edges: it traces the map's)
 //
-// The line is thin and grainy: how much colour it leaves is broken up by a paper grain that stays
+// The pen's line is grainy: how much colour it leaves is broken up by a paper grain that stays
 // put, so lines going over the same place catch the same grain, and it changes with pressure as
-// the hand presses harder and lighter. Each line is one colour, picked where it starts (COLOUR) - or
-// COLOUR's "one colour".
+// the hand presses harder and lighter.
 // "Hatching" adds groups of short parallel strokes in the dark parts.
 
 ArrayList<Pencil> pencils = new ArrayList<Pencil>();
 float[] pencilMap;                 // the chosen map, blurred so the pencils steer smoothly
 String pencilMapFor = "";          // which picture and map pencilMap was made from
 final float PENCIL_STEP = 2;       // pixels a pencil moves at a time
-color pencilInk;                   // COLOUR's "one colour", read once a frame
 boolean pencilOnArea;              // tracing the area's edges this frame (they're in pencilArea)
 float[] pencilArea;                // the area, 1 in it and 0 out, blurred the same way
 String pencilAreaFor = "";
@@ -44,13 +43,13 @@ IntList pencilEdgeTodo;            // those that may not have been yet (the done
 int pencilEdgeLeft;                // how many haven't
 
 void paintPencils(PGraphics g) {
-  pencilInk = panel.colour("pencil_ink");
-  pencilOnArea = t("kind") == 3 && areaWay() > 0 && areaReady() && areaIn != null;
+  pencilOnArea = t("kind") == LK_AREA && areaWay() > 0 && areaReady() && areaIn != null;
   smoothPencilMap();
   if (pencilOnArea) findPencilEdge();
   // finished lines go round again, or make way for new ones
   for (int i = pencils.size() - 1; i >= 0; i--) {
     Pencil p = pencils.get(i);
+    if (p.nib.kind != nibNow) p.done = true;       // ("draw with" changed: those lines end)
     if (!p.done) continue;
     pencils.remove(i);
     if (p.passesLeft > 0) pencils.add(p.again());
@@ -62,15 +61,12 @@ void paintPencils(PGraphics g) {
   }
   while (pencils.size() > want) pencils.remove(pencils.size() - 1);
 
-  g.noStroke();
-  g.beginShape(TRIANGLES);
   int steps = max(1, round(t("speed") / PENCIL_STEP));
   for (Pencil p : pencils) {
     for (int s = 0; s < steps && !p.done; s++) p.step(g);
   }
   int groups = countFor(t("hatch"));
   for (int k = 0; k < groups; k++) hatchGroup(g);
-  g.endShape();
 }
 
 // a new pencil going down, or null if there's nowhere for it this time
@@ -79,7 +75,7 @@ Pencil newPencil() {
   if (pencilOnArea && t("startAt") != 3) return newEdgePencil();
   float[] s = startPoint();
   if (s == null) return null;
-  if (kind == 0 && t("startAt") != 3) {
+  if (kind == LK_TRACE && t("startAt") != 3) {
     // tracing: it has to start on an edge - try spots until one is
     for (int k = 0; k < 40 && !onEdge(s[0], s[1]); k++) {
       s = startPoint();
@@ -88,11 +84,11 @@ Pencil newPencil() {
     if (!onEdge(s[0], s[1])) return null;
   }
   Pencil p = new Pencil(s[0], s[1], 0);
-  if (kind == 0 || kind == 3) {
+  if (kind == LK_TRACE || kind == LK_AREA) {
     float[] gr = pencilSlope(p.x, p.y);
     p.heading = atan2(gr[0], -gr[1]) + (random(1) < 0.5 ? PI : 0);   // along the edge, either way
-  } else if (kind == 1) p.heading = flowAngle(p.x, p.y);
-  else p.heading = random(TWO_PI);
+  } else if (kind == LK_FLOW) p.heading = flowAngle(p.x, p.y);
+  else p.heading = oneAngle ? oneAngleNow() - oneTurnNow() / 2 : random(TWO_PI);     // (MOVEMENT's "one angle": see steer)
   p.firstHeading = p.wanderTo = p.heading;
   p.passesLeft = (int) t("passes") - 1;
   return p;
@@ -189,18 +185,15 @@ class Pencil {
   float turning = 0, seed = random(1000), drawn = 0, len;
   int passesLeft = 0, lost = 0, sinceTurn = 0;
   float wanderTo;
-  color c;
-  float alpha;
-  boolean done = false, straight = false, down = false;
-  float pax, pay, pbx, pby;        // the last step's two edge points
+  Nib nib;                         // what puts it down (the Nib tab)
+  boolean done = false, straight = false, down = false, gap = false;
 
   Pencil(float x, float y, float heading) {
     this.x = x0 = x;
     this.y = y0 = y;
     this.heading = wanderTo = heading;
     len = t("length") * random(0.7, 1.15);
-    c = t("one") > 0.5 ? pencilInk : systemColour(x, y);
-    alpha = toolAlpha(x, y);
+    nib = new Nib(x, y, len, true);
   }
 
   // the same line again: down a little off where it started, the same colour
@@ -208,10 +201,10 @@ class Pencil {
     float off = 1.5 + t("width") + 6 * t("wobble");
     Pencil p = new Pencil(constrain(x0 + randomGaussian() * off, 0, photo.width - 1),
                           constrain(y0 + randomGaussian() * off, 0, photo.height - 1), 0);
-    p.heading = p.firstHeading = firstHeading + randomGaussian() * 0.1;
+    p.heading = p.firstHeading = firstHeading + (oneAngle && t("kind") == LK_WANDER ? 0 : randomGaussian() * 0.1);
     p.wanderTo = p.heading;
-    p.c = c;
-    p.alpha = alpha;
+    p.nib.c = nib.c;
+    p.nib.alpha = nib.alpha;
     p.passesLeft = passesLeft - 1;
     return p;
   }
@@ -230,32 +223,21 @@ class Pencil {
     float press = lerp(1, 0.25 + 1.1 * noise(seed, drawn * 0.006), t("pressure")) * ends;
     float half = max(0.25, t("width") / 2 * (0.6 + 0.4 * press));
     float nx = -sin(heading), ny = cos(heading);
-    float ax = x + nx * half, ay = y + ny * half, bx = x - nx * half, by = y - ny * half;
     if (pencilOnArea && !straight) markPencilEdge(x, y);
-    if (down) {
-      float a = alpha * (0.35 + 0.65 * min(1, press));
-      grainVertex(g, pax, pay, a);
-      grainVertex(g, pbx, pby, a);
-      grainVertex(g, ax, ay, a);
-      grainVertex(g, pbx, pby, a);
-      grainVertex(g, bx, by, a);
-      grainVertex(g, ax, ay, a);
-      markCount++;
+    // "broken": now and then a gap starts, and each gap ends after a few steps
+    if (!straight) {
+      if (gap) gap = random(1) > 0.25;
+      else gap = random(1) < t("broken") * 0.06;
     }
+    nib.to(g, x, y, nx, ny, half, drawn, down && !gap, 0.35 + 0.65 * min(1, press));
     down = true;
-    pax = ax; pay = ay; pbx = bx; pby = by;
-  }
-
-  void grainVertex(PGraphics g, float vx, float vy, float a) {
-    g.fill(c, a * paperGrain(vx, vy));
-    g.vertex(vx, vy);
   }
 
   // which way to go next, for the kind of line, with the hand's wobble on top
   void steer() {
     int kind = (int) t("kind");
     float hold = t("hold");
-    if (kind == 0 || kind == 3) {
+    if (kind == LK_TRACE || kind == LK_AREA) {
       float m = edgeAt(x, y);
       float[] gr = pencilSlope(x, y);
       if (gr[2] > 0.0004) {
@@ -271,12 +253,17 @@ class Pencil {
       // wandered off into flat or far-off parts: lift
       lost = gr[2] < 0.0004 || abs(m - pencilLevel()) > 0.2 ? lost + 1 : 0;
       if (lost > 40) done = true;
-    } else if (kind == 1) {
+    } else if (kind == LK_FLOW) {
       heading += angleBetween(heading, flowAngle(x, y)) * (0.03 + 0.3 * hold);
+    } else if (oneAngle) {
+      // MOVEMENT's "one angle": no wandering and no wobble - straight, or turning evenly by its
+      // turn over the line's length, from half of it one side of the angle to half the other
+      heading += oneTurnNow() * PENCIL_STEP / len;
+      return;
     } else {
       // a new direction to turn towards every 20 steps or so ...
       if (++sinceTurn > 20 * random(0.5, 1.5)) {
-        wanderTo = heading + random(-PI, PI) * 0.8;
+        wanderTo = heading + random(-PI, PI) * 1.6 * t("wander");
         sinceTurn = 0;
       }
       heading += angleBetween(heading, wanderTo) * 0.08;
@@ -319,7 +306,7 @@ void hatchGroup(PGraphics g) {
   int n = 3 + (int) random(3 + 6 * dark);
   float gap = t("width") * 1.5 + 2 + (1 - dark) * 5;
   float L = (10 + 30 * dark) * random(0.7, 1.2);
-  color c = t("one") > 0.5 ? pencilInk : systemColour(x, y);
+  color c = t("one") > 0.5 ? nibInk : systemColour(x, y);
   float a = toolAlpha(x, y);
   for (int k = 0; k < n; k++) {
     float o = (k - n / 2.0) * gap;
@@ -328,9 +315,9 @@ void hatchGroup(PGraphics g) {
     float l = L * random(0.7, 1.1);
     Pencil p = new Pencil(cx - ca * l / 2, cy - sa * l / 2, ang + randomGaussian() * 0.04);
     p.straight = true;
-    p.len = l;
-    p.c = c;
-    p.alpha = a;
+    p.len = p.nib.len = l;
+    p.nib.c = c;
+    p.nib.alpha = a;
     while (!p.done) p.step(g);
   }
 }

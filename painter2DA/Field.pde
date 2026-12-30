@@ -85,7 +85,7 @@ float oneAngleNow() {
 
 // and its "turn along each mark", the same way round (positive: anticlockwise)
 float oneTurnNow() {
-  return -radians(t("turn"));
+  return -radians(t("oneTurn"));
 }
 
 

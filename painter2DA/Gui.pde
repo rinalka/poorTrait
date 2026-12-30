@@ -9,7 +9,7 @@
 //                                 out and locked
 //   the tools                     COPY, which lays a map on a layer (the Copy tab), and SCRAPE, which
 //                                 takes paint off one, then what does the drawing: brush, palette
-//                                 knife, sponge, splatter (purples), lines, pencil, flow, outline
+//                                 knife, sponge, splatter (purples), lines, flow, outline
 //                                 (blues) - one at a time, with its shape settings. At the bottom,
 //                                 above RUN and coloured like VIEW: LIGHT, each layer's light (its
 //                                 shadow and lit edges) and the thick paint's; and RECOLOUR, changing
@@ -82,7 +82,7 @@ public class Panel extends PApplet {
   final int LAYER_TOP = 4;                        // how far down that row the layers start
   // the tools' boxes, in the order of TOOLS: the brushes, sponge and splatter purples, the lines blues, and
   // SCRAPE and COPY alike
-  int[] TOOL_COLOURS = { 0xFFD8C8EE, 0xFFCCB9E7, 0xFFB29AD6, 0xFFC3D8F0, 0xFFB3CDEA, 0xFFA5C2E2, 0xFF91B3D8, 0xFF82A6CE, 0xFFC1ABE0, 0xFFBCA6DA, 0xFFCFABA2, 0xFFCFABA2 };
+  int[] TOOL_COLOURS = { 0xFFD8C8EE, 0xFFCCB9E7, 0xFFB29AD6, 0xFFC3D8F0, 0xFFA5C2E2, 0xFF91B3D8, 0xFFC1ABE0, 0xFFBCA6DA, 0xFFCFABA2, 0xFFCFABA2 };
   int viewBase = 0xFFDCE6F2, mapsBlue = 0xFF9FC1E8, layersBlue = 0xFFC3DAF3;   // VIEW, and its two columns
   int[] layerSection = new int[LAYERS];         // each layer's box
   // its title line: its place in the stack, its name in the middle,
@@ -269,7 +269,6 @@ public class Panel extends PApplet {
   volatile boolean applyOpen = false; // opened by its title (it's open anyway till both its steps are done)
   boolean applyPressed = false;       // its title has been pressed (it opens or closes on letting go)
   volatile boolean layerClicked = false;   // a layer or an area's been clicked: APPLY may close on letting go
-  Row autoWave;              // the row AUTOMATION's wave is drawn in
   Row pickRow, carryRow;     // the rows COLOUR FROM's and CARRYING's pictures are drawn in
   int viewColumn;
   int autoColumn;            // AUTOMATION, along the bottom of column 2 above RUN            // the column along the bottom of column 1: AUTOMATION, then VIEW
@@ -581,7 +580,7 @@ public class Panel extends PApplet {
     // tools' (red shut, green open)
     // ZONE, above LIGHT (the Zone tab): two maps in levels, the second on top - which levels of each show,
     // and how see-through each is. One zone for every tool: IN AREA's Zone, START AT's "in zone", carry's
-    // expChunk / expTwo, and "zone" in the map lists (the pencil's, FLOW's, the "by" rows). While it's open
+    // expChunk / expTwo, and "zone" in the map lists (LINES', FLOW's, the "by" rows). While it's open
     // the output window shows the zone instead of the painting. Its title line has a box like LIGHT's
     sections++;
     zoneSection = sections - 1;
@@ -792,8 +791,8 @@ public class Panel extends PApplet {
       String n = TOOLS[i];
       if (AUTO_TARGET[i].equals("")) continue;          // (FILL: nothing to move)
       String what = AUTO_TARGET[i].equals("length") ? "length" : AUTO_TARGET[i].equals("width") ? "width" : "size";
-      String lo = what.equals("length") ? "shortest" : what.equals("width") ? "thinnest" : "smallest";
-      String hi = what.equals("length") ? "longest" : what.equals("width") ? "thickest" : "largest";
+      String lo = what.equals("length") ? "shorter" : what.equals("width") ? "thinner" : "smaller";
+      String hi = what.equals("length") ? "longer" : what.equals("width") ? "thicker" : "bigger";
       row(31);
       Toggle on = cp5.addToggle(n + "_autoOn").setSize(20, 20).setValue(false);
       on.setColorBackground(toolOff).setColorForeground(toolOffHover).setColorActive(toolOn);
@@ -802,22 +801,24 @@ public class Panel extends PApplet {
       register(n + "_autoOn", on);
       put(on, 0, 6);
       onlyWhen("edit " + n + "&notErase&toolThere");
-      Slider a = slider(n + "_autoMin", lo, AUTO_LIMITS[i][0], AUTO_LIMITS[i][1], AUTO_DEFAULT[i][0]);
+      // how far it goes either way from what the tool's own slider is set to, in %
+      slider(n + "_autoDown", "% " + lo + "  (at its lowest)", 0, 95, 50).setDecimalPrecision(0);
       onlyWhen("edit " + n + "&autoOn");
-      Slider b = slider(n + "_autoMax", hi, AUTO_LIMITS[i][0], AUTO_LIMITS[i][1], AUTO_DEFAULT[i][1]);
+      slider(n + "_autoUp", "% " + hi + "  (at its highest)", 0, 300, 50).setDecimalPrecision(0);
       onlyWhen("edit " + n + "&autoOn");
-      if (!what.equals("width")) {
-        a.setDecimalPrecision(0);
-        b.setDecimalPrecision(0);
-      }
+      // the kind of wave: a sine at "speed", or a random line - straight from one random point to
+      // the next, about "average speed" of them a second - smoothed by a low-pass filter (the
+      // Automation tab)
+      radio(n + "_autoKind", new String[] { "sine wave", "random, smoothed" }, 2, 0);
+      onlyWhen("edit " + n + "&autoOn");
       slider(n + "_autoSpeed", "speed  (waves a second)", 0.01, 3, 0.25);
-      onlyWhen("edit " + n + "&autoOn");
+      onlyWhen("edit " + n + "&autoSine " + n + "&autoOn");
+      slider(n + "_autoRate", "average speed  (turns a second)", 0.05, 10, 1);
+      onlyWhen("edit " + n + "&autoRandom " + n + "&autoOn");
+      slider(n + "_autoFilter", "smoothing filter  (Hz: low is smoother)", 0.02, 10, 0.5);
+      onlyWhen("edit " + n + "&autoRandom " + n + "&autoOn");
     }
-    // the wave, with where it is now (drawn in drawAutoWave())
-    row(30);
-    autoWave = cur;
     for (Row ar : columns.get(columns.size() - 1)) ar.autoSetting = ar.when.endsWith("autoOn");
-    onlyWhen("autoOn");
     row(32);
     button("nudge", "NUDGE", 0, 66);
     sliderAt("nudgeAmount", "how far", 0, 1, 0.2, 76, 5, 100);
@@ -914,7 +915,7 @@ public class Panel extends PApplet {
     wetSliders();
 
     // the sponge (the Sponge tab): the chunk, and how it's dabbed
-    toolBox(8, false);
+    toolBox(6, false);
     toolSlider("rate", "stamps per frame", 0.05, 20, 2);
     // its size: one picked from this range - kept, or a new one every dip
     range("sponge_sizeRange", "size range  (pixels across)", 10, 300, 50, 90);
@@ -978,7 +979,7 @@ public class Panel extends PApplet {
     onlyWhen("on splat&splatDrips");
 
     // FILL (the Fill tab): every piece filled with one thing - which pieces, and what with
-    toolBox(9, false);
+    toolBox(7, false);
     row(20);
     label("fill each", 0);
     onlyWhen("on fill");
@@ -990,6 +991,13 @@ public class Panel extends PApplet {
     radio("fill_kind", FILL_KINDS, 2, 0);
     onlyWhen("on fill");
     toolSlider("rate", "pieces per frame", 0.05, 20, 1);
+    // the brush and knife: every piece at one angle - the knife's drag, the brush's two colours'
+    // split - instead of each its own (0 to the right, 90 up)
+    row(24);
+    toggle("fill_oneWay", "every piece at one angle", false, 0);
+    onlyWhen("on fill&fillDrag");
+    slider("fill_wayAngle", "the angle  (degrees)", 0, 360, 45).setDecimalPrecision(0);
+    onlyWhen("on fill&fillDrag&fillOneWay");
     toolSlider("blobOver", "spill past the edge", 0, 0.5, 0.06);
     onlyWhen("on fill&fillBrush");
     toolSlider("blobWobble", "wobbly edge", 0, 1, 0.4);
@@ -1095,57 +1103,56 @@ public class Panel extends PApplet {
     toggle("fill_lineOwn", "each line its colour from where it starts", true, 0);
     onlyWhen("on fill&fillNoiseLines");
 
-    // lines (the Lines tab): wandering lines, or a line along the light map's darkest creases (the Creases tab)
+    // LINES (the Lines tab): lines drawn a bit at a time - wandering, along the creases, round the
+    // edges, flowing - and what they're drawn with
     toolBox(3, false);
     radio("line_kind", LINE_KINDS, 2, 0);
     onlyWhen("on line");
     // (the creases: the light map's darkest parts, or the lines between the zone's levels - the ZONE box)
     radio("line_creaseSrc", new String[] { "light map's darkest", "zone boundaries" }, 2, 0);
     onlyWhen("on line&lineCreases");
-    toolSlider("rate", "lines per frame", 0.05, 20, 1);
-    toolSlider("length", "length", 10, 800, 200).setDecimalPrecision(0);
-    onlyWhen("on line&byHand line");
-    toolSlider("width", "width", 0.3, 8, 1.2);
-    toolSlider("wander", "wander", 0, 1, 0.4);
-    onlyWhen("on line&lineWander");
-    toolSlider("broken", "broken", 0, 1, 0.2);
-    onlyWhen("on line&lineWander");
     toolSlider("darkest", "darkest  (% of light map)", 0.5, 15, 4);
     onlyWhen("on line&lineCreases&creaseLight");
     toolSlider("lift", "lift it between parts", 0, 1, 0);
     onlyWhen("on line&lineCreases");
-
-    // the pencil (the Pencil tab): how it steers, on which map, and the hand
-    toolBox(4, false);
-    radio("pencil_kind", PENCIL_KINDS, 2, 0);
-    onlyWhen("on pencil");
     // (above the map and level, which hatching needs even when the lines wander)
     toolSlider("hatch", "hatching  (groups a frame)", 0, 5, 0);
+    onlyWhen("on line&lineGrows");
     toolSlider("hatchAngle", "hatching angle", 0, 180, 45).setDecimalPrecision(0);
-    onlyWhen("on pencil&pencilHatch");
+    onlyWhen("on line&lineGrows&lineHatch");
     row(28);
     label("map", 0);
-    list("pencil_map", java.util.Arrays.copyOfRange(mapNames, 1, mapNames.length), 3, 34, 130);
-    toggle("pencil_inv", "follow the light parts", false, 176);
-    onlyWhen("on pencil&pencilMap");
+    list("line_map", java.util.Arrays.copyOfRange(mapNames, 1, mapNames.length), 3, 34, 130);
+    toggle("line_inv", "follow the light parts", false, 176);
+    onlyWhen("on line&lineMap");
     toolSlider("level", "level  (where the edge is)", 0, 1, 0.45);
-    onlyWhen("on pencil&pencilLevel");
+    onlyWhen("on line&lineLevel");
     toolSlider("hold", "how tightly it steers", 0, 1, 0.5);
-    onlyWhen("on pencil&pencilSteers");
+    onlyWhen("on line&lineSteers");
     toolSlider("turn", "turn the flow  (degrees)", 0, 360, 0).setDecimalPrecision(0);
-    onlyWhen("on pencil&pencilFlow");
-    toolSlider("count", "pencils at once", 1, 40, 10).setDecimalPrecision(0);
+    onlyWhen("on line&lineFlow");
+    toolSlider("wander", "wander", 0, 1, 0.5);
+    onlyWhen("on line&lineWander");
+    toolSlider("broken", "broken", 0, 1, 0);
+    onlyWhen("on line&lineGrows");
+    toolSlider("rate", "lines per frame", 0.05, 20, 1);
+    onlyWhen("on line&lineCreases");
+    toolSlider("count", "lines at once", 1, 40, 10).setDecimalPrecision(0);
+    onlyWhen("on line&lineGrows");
     toolSlider("speed", "speed  (pixels a frame)", 2, 80, 24).setDecimalPrecision(0);
-    toolSlider("length", "line length", 50, 3000, 700).setDecimalPrecision(0);
-    onlyWhen("on pencil&byHand pencil");
+    onlyWhen("on line&lineGrows");
+    toolSlider("length", "line length", 10, 3000, 400).setDecimalPrecision(0);
+    onlyWhen("on line&byHand line");
     toolSlider("passes", "passes over each line", 1, 6, 2).setDecimalPrecision(0);
+    onlyWhen("on line&lineGrows");
     toolSlider("wobble", "wobble", 0, 1, 0.35);
-    toolSlider("width", "width", 0.3, 6, 1.8);
+    onlyWhen("on line&lineGrows");
     toolSlider("pressure", "pressure changes", 0, 1, 0.6);
-    toolSlider("grain", "paper grain", 0, 1, 0.5);
+    onlyWhen("on line&lineGrows");
+    drawWithRows(1.8, false, true);
 
     // flow (the Flow tab): postContemp's continuous flow - which picture steers it, and the line
-    toolBox(5, false);
+    toolBox(4, false);
     row(28);
     label("steered by", 0);
     list("flow_src", flowSources, 0, 70, 120);
@@ -1169,46 +1176,35 @@ public class Panel extends PApplet {
     toolSlider("blendOver", "blend  (0: at once)", 0, 1, 1);
     onlyWhen("on flow&along flow&picksColour flow");
 
-    // outline (the Outline tab): the face in one line - which parts it takes in, and the pen
-    // (what it traces, and how smooth, are in SETUP 3)
-    toolBox(6, false);
+    // OUTLINE: the outline SETUP 3 plans (the Outline tab), or the photo's own lines found and thinned
+    // (the line drawing, the Drawing tab) - drawn along, and what with
+    toolBox(5, false);
+    radio("outline_from", OUTLINE_FROM, 2, 0);
+    onlyWhen("on outline");
     row(20);
     label("the line itself: SETUP 3  OUTLINE", 0);
-    onlyWhen("on outline");
-    toolSlider("speed", "speed  (pixels a frame)", 2, 200, 20).setDecimalPrecision(0);
+    onlyWhen("on outline&outlineLine");
+    row(24);
+    toggle("outline_join", "one unbroken line", false, 0);
+    onlyWhen("on outline&outlineLine");
+    toolSlider("detail", "how much detail", 0, 1, 0.65);
+    onlyWhen("on outline&outlineDrawing");
+    toolSlider("scale", "line size  (fine - broad)", 0.5, 4, 1.2);
+    onlyWhen("on outline&outlineDrawing");
+    toolSlider("shortest", "leave out lines under  (pixels)", 0, 200, 8).setDecimalPrecision(0);
+    onlyWhen("on outline&outlineDrawing");
+    toolSlider("drawSmooth", "smoothness", 0, 1, 0.5);
+    onlyWhen("on outline&outlineDrawing");
+    toolSlider("weight", "darker lines thicker", 0, 1, 0.5);
+    onlyWhen("on outline&outlineDrawing");
+    toolSlider("speed", "speed  (pixels a frame)", 2, 600, 40).setDecimalPrecision(0);
     toolSlider("passes", "passes", 1, 6, 1).setDecimalPrecision(0);
-    toolSlider("wobble", "wobble", 0, 1, 0.3);
-    toolSlider("width", "width", 0.3, 12, 2);
-    onlyWhen("on outline&byHand outline");
-    toolSlider("pressure", "pressure changes", 0, 1, 0.5);
+    toolSlider("wobble", "wobble", 0, 1, 0.25);
+    toolSlider("pressure", "pressure changes", 0, 1, 0.4);
     row(24);
     toggle("outline_loop", "start again when done", false, 0);
-    toggle("outline_join", "one unbroken line", false, 180);
     onlyWhen("on outline");
-    row(24);
-    toggle("outline_along", "colour changes along the line", false, 0);
-    onlyWhen("on outline&picksColour outline");
-    toolSlider("every", "pixels till a new colour", 2, 500, 24).setDecimalPrecision(0);
-    onlyWhen("on outline&along outline&picksColour outline");
-    toolSlider("blendOver", "blend  (0: at once)", 0, 1, 1);
-    onlyWhen("on outline&along outline&picksColour outline");
-
-    // LINE DRAWING (the Drawing tab): the photo's lines found, thinned and drawn with a pen
-    toolBox(7, false);
-    toolSlider("detail", "how much detail", 0, 1, 0.65);
-    toolSlider("scale", "line size  (fine - broad)", 0.5, 4, 1.2);
-    toolSlider("shortest", "leave out lines under  (pixels)", 0, 200, 8).setDecimalPrecision(0);
-    toolSlider("smooth", "smoothness", 0, 1, 0.5);
-    toolSlider("speed", "speed  (pixels a frame)", 2, 600, 80).setDecimalPrecision(0);
-    toolSlider("passes", "passes", 1, 6, 1).setDecimalPrecision(0);
-    toolSlider("wobble", "wobble", 0, 1, 0.15);
-    toolSlider("width", "width", 0.3, 12, 2.2);
-    onlyWhen("on draw&byHand draw");
-    toolSlider("weight", "darker lines thicker", 0, 1, 0.5);
-    toolSlider("pressure", "pressure changes", 0, 1, 0.3);
-    row(24);
-    toggle("draw_loop", "start again when done", false, 0);
-    onlyWhen("on draw");
+    drawWithRows(2, true, false);
 
     // ---------------------------------------------------- column 3: APPLY, MOVEMENT, COLOUR
     // ... of the tool chosen in column 2. Every tool has its own set; only the chosen one's shows
@@ -1224,9 +1220,9 @@ public class Panel extends PApplet {
     applyHeader = header("APPLY");
     cur.dx.set(0, 20);                   // room for the square before it (drawn in draw())
     applySection = sections - 1;
-    float[] opacityDefault = { 0.9, 0.9, 0.9, 0.8, 0.9, 0.9, 0.95, 0.95, 0.9, 0.9 };
-    float[] washesDefault = { 0.15, 0.15, 0, 0, 0, 0, 0, 0, 0, 0 };
-    float[] thicknessDefault = { 0.5, 0.6, 0.5, 0.1, 0, 0.2, 0, 0, 0.4, 0 };
+    float[] opacityDefault = { 0.9, 0.9, 0.9, 0.85, 0.9, 0.95, 0.9, 0.9 };
+    float[] washesDefault = { 0.15, 0.15, 0, 0, 0, 0, 0, 0 };
+    float[] thicknessDefault = { 0.5, 0.6, 0.5, 0.1, 0.2, 0, 0.4, 0 };
     for (int i = 0; i < TOOLS.length; i++) {
       String n = TOOLS[i], when = "edit " + n + "&applyOpen";
       row(24);
@@ -1316,7 +1312,7 @@ public class Panel extends PApplet {
     onlyWhen("applyOpen");
     int applyRows = columns.get(columns.size() - 1).size();
 
-    float[] followDefault = { 0.6, 0.6, 0, 0.5, 0.3, 0, 0, 0, 0, 0, 0.5 };
+    float[] followDefault = { 0.6, 0.6, 0, 0.4, 0, 0, 0, 0, 0.5 };
     moveHeader = header("MOVEMENT");
     moveSection = sections - 1;
     onlyWhen("hasMove");
@@ -1354,18 +1350,16 @@ public class Panel extends PApplet {
     // its two parts - which way marks go, and where they start - each on a slightly different shade of the box's colour (Row's band, drawn in drawBands)
     for (int i = 0; i <= T_SCRAPE; i++) {
       String n = TOOLS[i];
-      if (n.equals("outline") || n.equals("draw")) continue;       // they go where their lines are
+      if (n.equals("outline")) continue;       // it goes where its lines are
       curBand = 1;
       if (!n.equals("splat") && !n.equals("flow") && !n.equals("sponge") && !n.equals("fill")) {
-        // (LINES' creases go where the creases do, and the pencil follows the form only when it wanders)
+        // (LINES' creases go where the creases do, and its lines follow the form only when they wander)
         String steers = "edit " + n + "&formSteers";
         // (marks go every which way at 0, so which way the form goes, and a map turning it down, do
         // nothing then)
         String followed = steers + "&follows " + n;
-        // (the brush, knife and scrape: "one angle" lays every mark exactly at it, so how closely
-        // they follow means nothing then)
-        boolean exact = i <= 1 || n.equals("scrape");
-        String loose = exact ? "&notOneAngle " + n : "";
+        // ("one angle" lays every mark exactly at it, so how closely they follow means nothing then)
+        String loose = "&notOneAngle " + n;
         slider(n + "_follow", "follow the form", 0, 1, followDefault[i]);
         onlyWhen(steers + loose);
         if (i <= 1) {
@@ -1378,10 +1372,9 @@ public class Panel extends PApplet {
         // one by that much along its length, the same for all of them
         slider(n + "_angle", "the angle  (degrees)", 0, 360, 45).setDecimalPrecision(0);
         onlyWhen(followed + "&oneAngle " + n);
-        if (exact) {
-          slider(n + "_turn", "turn along each mark  (degrees)", -120, 120, 0).setDecimalPrecision(0);
-          onlyWhen(followed + "&oneAngle " + n);
-        }
+        // (_oneTurn: LINES' "turn" is its flow's)
+        slider(n + "_oneTurn", "turn along each mark  (degrees)", -120, 120, 0).setDecimalPrecision(0);
+        onlyWhen(followed + "&oneAngle " + n);
       }
       curBand = 2;
       row(20);
@@ -1421,17 +1414,17 @@ public class Panel extends PApplet {
     row(66);
     carryRow = cur;
     onlyWhen("hasColour&wzCarry");
-    float[] contrastDefault = { 0, 0, 0.5, 0.6, 0.55, 0, 0.9, 0, 0, 0 };
+    float[] contrastDefault = { 0, 0, 0.5, 0.6, 0, 0.9, 0, 0 };
     for (int i = 0; i < PAINT_TOOLS; i++) {
       String n = TOOLS[i];
-      // flow, outline, pencil and the line drawing can draw in one colour of your own instead (the
-      // line drawing does to start with)
-      if (n.equals("flow") || n.equals("outline") || n.equals("pencil") || n.equals("draw")) {
+      // flow, lines and outline can draw in one colour of your own instead (with a pen: a brush or
+      // knife takes a chunk of the picture - the Nib tab)
+      if (n.equals("flow") || n.equals("outline") || n.equals("line")) {
         row(24);
-        toggle(n + "_one", "one colour", n.equals("draw"), 0);
-        onlyWhen("edit " + n);
+        toggle(n + "_one", "one colour", false, 0);
+        onlyWhen("edit " + n + "&pen " + n);
         colourPicker(n + "_ink", "the colour", color(35, 30, 28));
-        onlyWhen("edit " + n + "&one " + n);
+        onlyWhen("edit " + n + "&one " + n + "&pen " + n);
       }
       row(20);
       label("pick up from", 0);
@@ -1697,7 +1690,6 @@ public class Panel extends PApplet {
     drawPaletteSwatches();
     drawStrip(areaStrip, areaPick);
     drawAccentWheel();
-    drawAutoWave();
     drawColourPreview();
     drawZonePreview();
     drawSampleThumbs();
@@ -2495,35 +2487,6 @@ public class Panel extends PApplet {
     accentOut = out;
   }
 
-  // AUTOMATION's wave for the chosen tool: one whole wave, shortest at the bottom and longest at
-  // the top, a dot where it is now, and the value now beside it. Faint while it's off
-  void drawAutoWave() {
-    if (autoWave == null || autoWave.y < 0 || block[autoWave.section] == null) return;
-    int i = java.util.Arrays.asList(TOOLS).indexOf(editing);
-    if (i < 0) return;
-    boolean on = value(editing + "_autoOn") > 0.5;
-    float x = block[autoWave.section][0], y = autoWave.y + 2, w = 170, h = 24;
-    noFill();
-    stroke(dark, on ? 255 : 90);
-    strokeWeight(1.5);
-    beginShape();
-    for (int k = 0; k <= 60; k++) {
-      float p = k / 60.0;
-      vertex(x + p * w, y + h - autoShape(p) * h);
-    }
-    endShape();
-    float p = autoPhase[i];
-    noStroke();
-    fill(on ? color(204, 59, 46) : color(dark, 90));
-    ellipse(x + p * w, y + h - autoShape(p) * h, 9, 9);
-    float[] now = autoNow;
-    fill(dark, on ? 255 : 120);
-    textAlign(LEFT, CENTER);
-    String val = AUTO_TARGET[i].equals("width") ? nf(now[i], 0, 1) : str(round(now[i]));
-    text(on ? "now  " + val : "off", x + w + 12, y + h / 2);
-    textAlign(LEFT, BASELINE);
-  }
-
   // at the top of COLOUR: a strip of what the tool picks its colours up from, and a mark loaded the way
   // it carries them, each with a line saying what it is
   // SAMPLES' four photos, beside SEARCH, numbered (an empty box where there isn't one yet)
@@ -3015,6 +2978,8 @@ public class Panel extends PApplet {
     if (when.equals("zone")) return value("zoneOpen") > 0.5;
     if (when.equals("merge")) return value("mergeOpen") > 0.5;
     if (when.equals("autoBox")) return value("autoOpen") > 0.5;
+    if (when.startsWith("autoSine ")) return value(when.substring(9) + "_autoKind") != 1;
+    if (when.startsWith("autoRandom ")) return value(when.substring(11) + "_autoKind") == 1;
     if (when.startsWith("lightLayer ")) return round(value("lightLayer")) == Integer.parseInt(when.substring(11));
     if (when.equals("recolourLayers")) return recolourKind == 0;
     if (when.equals("recolourPal")) return recolourKind > 0 && value("recolourOpen") > 0.5;
@@ -3036,7 +3001,7 @@ public class Panel extends PApplet {
     if (when.equals("fieldWave")) return value("field_wave") > 0;
     // (MOVEMENT: not for the tools that go where their lines or pieces are, nor - with the steps -
     // when there's nothing in it for the tool as it's set; COPY's and ERASE's buttons are in it)
-    if (when.equals("hasMove")) return !editing.equals("outline") && !editing.equals("draw")
+    if (when.equals("hasMove")) return !editing.equals("outline")
       && (!WIZARD || editing.equals("copy") || erasing() || !shown("noMoves"));
     if (when.equals("flowColour")) return value("flow_src") < 2;     // the photo or the masses
     if (when.equals("formSteers")) return formSteers();
@@ -3044,14 +3009,22 @@ public class Panel extends PApplet {
       int s = (int) value(editing + "_startAt");
       return !formSteers() && (s < 1 || s > 3);
     }
-    if (when.equals("lineWander")) return value("line_kind") == 0;
-    if (when.equals("lineCreases")) return value("line_kind") == 1;
+    if (when.startsWith("line")) {
+      int k = (int) value("line_kind");
+      boolean grows = k != LK_CREASES, hatch = grows && value("line_hatch") > 0;
+      if (when.equals("lineWander")) return k == LK_WANDER;
+      if (when.equals("lineCreases")) return k == LK_CREASES;
+      if (when.equals("lineGrows")) return grows;               // (all but the creases: the Pencil tab)
+      if (when.equals("lineSteers")) return k == LK_TRACE || k == LK_FLOW || k == LK_AREA;
+      if (when.equals("lineFlow")) return k == LK_FLOW;
+      if (when.equals("lineHatch")) return hatch;
+      if (when.equals("lineMap")) return k == LK_TRACE || k == LK_FLOW || k == LK_AREA && !lineAreaSet() || hatch;
+      if (when.equals("lineLevel")) return k == LK_TRACE || k == LK_AREA && !lineAreaSet() || hatch;
+    }
     if (when.equals("creaseLight")) return value("line_creaseSrc") == 0;
-    if (when.equals("pencilSteers")) return value("pencil_kind") != 2;
-    if (when.equals("pencilFlow")) return value("pencil_kind") == 1;
-    if (when.equals("pencilHatch")) return value("pencil_hatch") > 0;
-    if (when.equals("pencilMap")) return value("pencil_kind") < 2 || value("pencil_kind") == 3 && !pencilAreaSet() || value("pencil_hatch") > 0;
-    if (when.equals("pencilLevel")) return value("pencil_kind") == 0 || value("pencil_kind") == 3 && !pencilAreaSet() || value("pencil_hatch") > 0;
+    if (when.equals("outlineLine")) return value("outline_from") != 1;
+    if (when.equals("outlineDrawing")) return value("outline_from") == 1;
+    if (when.startsWith("pen ")) return value(when.substring(4) + "_drawWith") == NIB_PEN;
     if (when.startsWith("flat ")) return flatPaint(when.substring(5));
     if (when.startsWith("byHand ")) return value(when.substring(7) + "_autoOn") < 0.5;   // AUTOMATION's wave hasn't taken its size over
     if (when.equals("splatDrops")) return round(value("splat_drops")) > 0;
@@ -3065,6 +3038,8 @@ public class Panel extends PApplet {
     if (when.equals("splatSites")) return areaSite((int) value("splat_inArea"));
     if (when.equals("splatFree")) return !areaSite((int) value("splat_inArea"));
     if (when.equals("fillBrush")) return value("fill_kind") == 1;
+    if (when.equals("fillDrag")) return value("fill_kind") == 1 || value("fill_kind") == 2;
+    if (when.equals("fillOneWay")) return value("fill_oneWay") > 0.5;
     if (when.equals("fillKnife")) return value("fill_kind") == 2;
     if (when.equals("fillTex")) return value("fill_kind") == 3;
     if (when.equals("fillPattern")) return value("fill_kind") == 3 && value("fill_tex") != TEX_PHOTO;    // texture, drawn in lines
@@ -3135,17 +3110,16 @@ public class Panel extends PApplet {
     return flatPaint(n);
   }
 
-  // whether PENCIL's IN AREA is set to some part of the picture, so "trace the area's edges" has edges
+  // whether LINES' IN AREA is set to some part of the picture, so "trace the area's edges" has edges
   // to go round (with All it traces the map's edges, as "trace the edges")
-  boolean pencilAreaSet() {
-    int a = (int) value("pencil_inArea");
+  boolean lineAreaSet() {
+    int a = (int) value("line_inArea");
     return a > AREA_ALL && a != AREA_TRI_CENTERS && a != AREA_VERTICES;
   }
 
   // whether MOVEMENT's "follow the form" steers the chosen tool, as it's set
   boolean formSteers() {
-    if (editing.equals("line")) return value("line_kind") == 0;
-    if (editing.equals("pencil")) return value("pencil_kind") == 2;
+    if (editing.equals("line")) return value("line_kind") == LK_WANDER;
     return all.get(editing + "_follow") != null;
   }
 
@@ -3589,6 +3563,30 @@ public class Panel extends PApplet {
     onlyWhen("on " + curTool + "&wet " + curTool);
     toolSlider("wetLasts", "wet: own paint lasts", 0, 1, 0.5);
     onlyWhen("on " + curTool + "&wet " + curTool);
+  }
+
+  // LINES' and OUTLINE's "draw with": a pen, a brush or a knife (the Nib tab) - and how wide, the pen's
+  // paper grain (LINES), and its colour changing along the line, as FLOW's does. (byHand: AUTOMATION
+  // moves the width)
+  void drawWithRows(float width, boolean byHand, boolean grain) {
+    String n = curTool;
+    row(24);
+    label("draw with", 0);
+    radioAt(n + "_drawWith", NIB_NAMES, 0, 70, 62);
+    onlyWhen("on " + n);
+    toolSlider("width", "width", 0.3, 40, width);
+    if (byHand) onlyWhen("on " + n + "&byHand " + n);
+    if (grain) {
+      toolSlider("grain", "paper grain", 0, 1, 0.5);
+      onlyWhen("on " + n + "&pen " + n);
+    }
+    row(24);
+    toggle(n + "_along", "colour changes along the line", false, 0);
+    onlyWhen("on " + n + "&pen " + n + "&picksColour " + n);
+    toolSlider("every", "pixels till a new colour", 2, 500, 24).setDecimalPrecision(0);
+    onlyWhen("on " + n + "&pen " + n + "&along " + n + "&picksColour " + n);
+    toolSlider("blendOver", "blend  (0: at once)", 0, 1, 1);
+    onlyWhen("on " + n + "&pen " + n + "&along " + n + "&picksColour " + n);
   }
 
   Slider toolSlider(String name, String caption, float lo, float hi, float value) {

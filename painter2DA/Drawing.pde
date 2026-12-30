@@ -1,4 +1,5 @@
-// Drawing: the photo turned into a line drawing - the panel's LINE DRAWING tool.
+// Drawing: the photo turned into a line drawing - OUTLINE's "line drawing" (its other choice is the
+// outline itself, the Outline tab).
 //
 // The lines are found once for the picture, in the photo itself (no maps needed):
 //   - the photo in grey, stretched so its darkest and lightest parts go from black to white
@@ -8,13 +9,12 @@
 //   - kept where that's dark enough ("how much detail": more lets fainter lines in), and where
 //     it's fainter but carries on a line that is
 //   - thinned to lines one pixel wide, and those followed into strokes, end to end
-//   - strokes shorter than "leave out lines under" left out, the rest smoothed ("smoothness")
+//   - strokes shorter than "leave out lines under" left out, the rest smoothed ("smoothness": drawSmooth)
 // The strokes are then drawn one after another, from the longest, each time going on to the
 // nearest one not drawn yet - by a pen, "speed" pixels a frame, with the hand's wobble and
 // pressure as OUTLINE's (the Outline tab). The darker a line is in the photo, the thicker it's drawn
 // ("darker lines thicker"), and each one thins at its ends. It draws only in its IN AREA.
-// The colour is COLOUR's "one colour" (on to start with: a dark ink), or picked up where each stroke
-// starts. "passes" draws it all again, a little off; "start again when done" keeps on going.
+// Each stroke is put down by the pen, brush or knife (the Nib tab). "passes" draws it all again, a little off; "start again when done" keeps on going.
 
 float[] drawX, drawY;              // every stroke, one after another, a point every 2 pixels
 int[] drawFirst, drawLast;         // for each point, the first and last points of its stroke
@@ -24,11 +24,10 @@ float drawK = 1;                   // working size / photo size
 String drawFor = "";               // which picture and settings it was found for
 float drawAt = 0;
 int drawPass = 0;
-float drawSeed, drawAlpha, drawOffX, drawOffY;
-color drawColour;
+float drawSeed, drawOffX, drawOffY;
+Nib drawNib;                       // what puts the stroke being drawn down (the Nib tab)
 boolean drawDown = false;
 boolean drawRestart = true;
-float dpax, dpay, dpbx, dpby;
 final float DRAW_STEP = 2;
 
 void resetDrawing() {
@@ -40,7 +39,7 @@ void resetDrawing() {
 
 // the lines found again if the picture or the settings that find them have changed
 void drawingPlanned() {
-  String key = faceName + " " + nf(t("scale"), 0, 2) + " " + nf(t("detail"), 0, 3) + " " + round(t("shortest")) + " " + nf(t("smooth"), 0, 2);
+  String key = faceName + " " + nf(t("scale"), 0, 2) + " " + nf(t("detail"), 0, 3) + " " + round(t("shortest")) + " " + nf(t("drawSmooth"), 0, 2);
   if (!key.equals(drawFor)) {
     drawFor = key;
     planDrawing(photo);
@@ -59,8 +58,7 @@ void paintDrawing(PGraphics g) {
     if (t("loop") < 0.5) return;            // finished
     resetDrawing();
   }
-  g.noStroke();
-  g.beginShape(TRIANGLES);
+  nibBegin(g);
   int steps = max(1, round(t("speed") / DRAW_STEP));
   for (int s = 0; s < steps; s++) {
     if (!drawStep(g)) {
@@ -71,7 +69,7 @@ void paintDrawing(PGraphics g) {
       drawNewPass();
     }
   }
-  g.endShape();
+  nibEnd(g);
 }
 
 boolean drawingOver() {
@@ -111,9 +109,9 @@ boolean drawStep(PGraphics g) {
     drawDown = false;
     return true;
   }
-  if (!drawDown) {                         // the pen going down: the colour for this stroke
-    drawColour = t("one") > 0.5 ? panel.colour("draw_ink") : systemColour(x, y);
-    drawAlpha = toolAlpha(x, y);
+  if (!drawDown || drawNib == null || drawNib.kind != nibNow) {     // the pen going down: a new line
+    drawNib = new Nib(x, y, (last - first) * DRAW_STEP, false);
+    drawDown = false;
   }
   float wob = t("wobble") * 5 * (noise(drawSeed, i * 0.015) - 0.5) * 2;
   x += nx * wob + drawOffX;
@@ -122,15 +120,8 @@ boolean drawStep(PGraphics g) {
   float ends = min(1, min(i - first, last - i) / 6.0 + 0.25);
   float dark = lerp(1, constrain(0.35 + 0.4 * drawStrengthAt(drawX[i], drawY[i]), 0.5, 2.2), t("weight"));
   float half = max(0.25, t("width") / 2 * press * ends * dark);
-  float ax = x + nx * half, ay = y + ny * half, bx = x - nx * half, by = y - ny * half;
-  if (drawDown) {
-    g.fill(drawColour, drawAlpha);
-    g.vertex(dpax, dpay); g.vertex(dpbx, dpby); g.vertex(ax, ay);
-    g.vertex(dpbx, dpby); g.vertex(bx, by); g.vertex(ax, ay);
-    markCount++;
-  }
+  drawNib.to(g, x, y, nx, ny, half, (i - first) * DRAW_STEP, drawDown, 1);
   drawDown = i < last;                     // at the end of a stroke the pen lifts
-  dpax = ax; dpay = ay; dpbx = bx; dpby = by;
   return true;
 }
 
@@ -224,7 +215,7 @@ void planDrawing(PImage src) {
 
   ArrayList<OutlinePart> smooth = new ArrayList<OutlinePart>();
   for (OutlinePart p : parts) {
-    OutlinePart sm = p.size() >= 2 ? smoothPart(p) : p;
+    OutlinePart sm = p.size() >= 2 ? smoothPart(p, t("drawSmooth")) : p;
     if (sm.size() >= 2) smooth.add(sm);
   }
   int count = smooth.size();

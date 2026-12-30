@@ -127,8 +127,8 @@ void siteDrop(PGraphics g, int where, float x, float y, float alpha) {
   if (i < 0 || !splatUsed.add(i)) return;
   float sx = vertex ? siteVertX[i] : siteTriX[i], sy = vertex ? siteVertY[i] : siteTriY[i];
   float r = (vertex ? siteVertR[i] : siteTriR[i]) * t("triSize");
-  // (AUTOMATION moves it too: as its size now is to its largest)
-  if (t("autoOn") > 0.5) r *= t("size") / max(1, t("autoMax"));
+  // (AUTOMATION moves it too: as its size now is to the size it's set to)
+  if (t("autoOn") > 0.5) r *= t("size") / max(0.01, t("autoBase"));
   if (r < 0.4) return;
   splatBig = r;
   anyDrop(g, sx, sy, r, splatColour(constrain(sx, 0, photo.width - 1), constrain(sy, 0, photo.height - 1)), alpha);

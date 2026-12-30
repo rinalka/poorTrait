@@ -328,6 +328,7 @@ void knifeFill(PImage img, float[] m, int k, Paint p, float bx, float by, float 
   my /= n;
   float cxx = (float) (xx / n - mx * mx), cyy = (float) (yy / n - my * my), cxy = (float) (xy / n - mx * my);
   float th = 0.5 * atan2(2 * cxy, cxx - cyy) + (random(1) < 0.5 ? PI : 0) + random(-0.15, 0.15);
+  if (t("oneWay") > 0.5) th = fillWay();          // every piece dragged the same way
   float ax = cos(th), ay = sin(th);
   float cx = (float) mx, cy = (float) my;
   // how far it goes along that way, and across
@@ -1170,6 +1171,12 @@ float[] boxBlur(float[] v, int w, int h, int r) {
 // angles how far out it goes before it stops (so a piece with arms or a hole comes out simpler)
 final int BLOB_SIDES = 72;
 
+// "every piece at one angle": its angle, 0 degrees to the right and 90 up, as an angle on the picture
+// (whose y goes down)
+float fillWay() {
+  return -radians(t("wayAngle"));
+}
+
 void brushFill(PGraphics g, int k, float alpha) {
   FillPieces P = fillPieces;
   float sx = photo.width / (float) P.w, sy = photo.height / (float) P.h;
@@ -1211,7 +1218,7 @@ void brushFill(PGraphics g, int k, float alpha) {
     p.c1 = dropColour(p.c1);
   }
   // drawn as a fan from its middle, each corner in its colour
-  float axis = random(TWO_PI), ax = cos(axis), ay = sin(axis);
+  float axis = t("oneWay") > 0.5 ? fillWay() : random(TWO_PI), ax = cos(axis), ay = sin(axis);
   g.noStroke();
   g.beginShape(TRIANGLES);
   if (p.textured()) {

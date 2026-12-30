@@ -33,12 +33,10 @@ ArrayList<OutlinePart> outlineShapes = new ArrayList<OutlinePart>();   // the pa
 String outlineFor = "";            // which picture and settings it was planned for
 float outlineAt = 0;               // how far along the pen is (points)
 int outlinePass = 0;
-float outlineSeed, outlineAlpha, outlineOffX, outlineOffY;
-color outlineColour;
-ColourAlong outlineAlong;          // "colour changes along the line"
+float outlineSeed, outlineOffX, outlineOffY;
+Nib outlineNib;                    // what puts the part being drawn down (the Nib tab)
 boolean outlineDown = false;
 boolean outlineRestart = true;     // RUN starts the pen again from the beginning
-float opax, opay, opbx, opby;
 final float OUTLINE_STEP = 2;
 
 String[] outlineParts = { "sil", "hair", "clothes", "face", "brows", "eyes", "nose", "mouth" };   // a face's
@@ -69,13 +67,11 @@ void paintOutline(PGraphics g) {
     resetOutline();
   }
   if (outlineX == null || outlineX.length < 2) return;
-  if (t("one") > 0.5) outlineColour = panel.colour("outline_ink");
   if (outlinePass >= (int) t("passes")) {
     if (t("loop") < 0.5) return;            // finished
     resetOutline();
   }
-  g.noStroke();
-  g.beginShape(TRIANGLES);
+  nibBegin(g);
   int steps = max(1, round(t("speed") / OUTLINE_STEP));
   for (int s = 0; s < steps; s++) {
     if (!outlineStep(g)) {
@@ -86,19 +82,15 @@ void paintOutline(PGraphics g) {
       outlineNewPass();
     }
   }
-  g.endShape();
+  nibEnd(g);
 }
 
-// a new pass: a new wobble, a little off the last, and the colour where the line starts
+// a new pass: a new wobble, a little off the last
 void outlineNewPass() {
   outlineSeed = random(1000);
   float off = outlinePass == 0 ? 0 : 1.5 + 3 * t("wobble");
   outlineOffX = randomGaussian() * off;
   outlineOffY = randomGaussian() * off;
-  if (outlineX != null && outlineX.length > 0) {
-    outlineColour = t("one") > 0.5 ? panel.colour("outline_ink") : systemColour(outlineX[0], outlineY[0]);
-    outlineAlpha = toolAlpha(outlineX[0], outlineY[0]);
-  }
 }
 
 // one step of the pen; false once it's got to the end of the line
@@ -113,9 +105,10 @@ boolean outlineStep(PGraphics g) {
   float dx = (outlineX[j] - x) * (j > i ? 1 : -1), dy = (outlineY[j] - y) * (j > i ? 1 : -1);
   float d = max(0.001, sqrt(dx * dx + dy * dy));
   float nx = -dy / d, ny = dx / d;
-  if (t("along") > 0.5 && t("one") < 0.5) {
-    if (!outlineDown || outlineAlong == null) outlineAlong = new ColourAlong(outlineColour = systemColour(x, y));
-    else outlineColour = outlineAlong.step(x, y, OUTLINE_STEP);
+  // each part a line of its own, with its own colour (or chunk) from where it starts
+  if (!outlineDown || outlineNib == null || outlineNib.kind != nibNow) {
+    outlineNib = new Nib(x, y, (last - first) * OUTLINE_STEP, false);
+    outlineDown = false;
   }
   // the hand: wandering a little off the line, pressing harder and lighter
   float wob = t("wobble") * 7 * (noise(outlineSeed, i * 0.012) - 0.5) * 2;
@@ -124,15 +117,8 @@ boolean outlineStep(PGraphics g) {
   float press = lerp(1, 0.3 + 1.1 * noise(outlineSeed + 50, i * 0.008), t("pressure"));
   float ends = min(1, min(i - first, last - i) / 10.0 + 0.2);
   float half = max(0.3, t("width") / 2 * press * ends);
-  float ax = x + nx * half, ay = y + ny * half, bx = x - nx * half, by = y - ny * half;
-  if (outlineDown) {
-    g.fill(outlineColour, outlineAlpha);
-    g.vertex(opax, opay); g.vertex(opbx, opby); g.vertex(ax, ay);
-    g.vertex(opbx, opby); g.vertex(bx, by); g.vertex(ax, ay);
-    markCount++;
-  }
+  outlineNib.to(g, x, y, nx, ny, half, (i - first) * OUTLINE_STEP, outlineDown, 1);
   outlineDown = i < last;                  // at the end of a part the pen lifts
-  opax = ax; opay = ay; opbx = bx; opby = by;
   return true;
 }
 
@@ -243,7 +229,7 @@ void planOutline() {
   // smooth each part, then join them into one line
   ArrayList<OutlinePart> smooth = new ArrayList<OutlinePart>();
   for (OutlinePart p : parts) {
-    OutlinePart s = smoothPart(p);
+    OutlinePart s = smoothPart(p, t("smooth"));
     if (s.size() >= 3) smooth.add(s);
   }
   int count = smooth.size();
@@ -459,7 +445,7 @@ void crossing(HashMap<Integer, float[]> where, int id, int i, int j, float a, fl
 
 // a part made into a smooth curve: a point every 3 pixels (a Catmull-Rom curve through its
 // points), then averaged along as much as "smoothness" says - less for small parts like eyes
-OutlinePart smoothPart(OutlinePart p) {
+OutlinePart smoothPart(OutlinePart p, float smoothness) {
   OutlinePart d = new OutlinePart();
   d.closed = p.closed;
   int n = p.size();
@@ -476,7 +462,7 @@ OutlinePart smoothPart(OutlinePart p) {
   }
   if (!p.closed) { d.x.append(p.x.get(n - 1)); d.y.append(p.y.get(n - 1)); }
   int m = d.size();
-  int r = round(t("smooth") * min(8, m / 12.0));
+  int r = round(smoothness * min(8, m / 12.0));
   if (r < 1 || m < 5) return d;
   OutlinePart a = new OutlinePart();
   a.closed = d.closed;
