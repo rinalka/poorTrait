@@ -83,11 +83,12 @@ float smoothstep(float e0, float e1, float x) {
 float[] startPointAnywhere() {
   int mode = (int) t("startAt");
   if (mode == 1) {
-    // weighted by a map: try spots until the map says yes - light places get more marks
+    // weighted by a map: try spots until the map says yes - light places get more marks (400 tries,
+    // so even a map that's dark nearly everywhere - a few small features - is kept to)
     int by = (int) t("startMap");
     boolean inv = t("startInv") > 0.5;
     float x = 0, y = 0;
-    for (int k = 0; k < 40; k++) {
+    for (int k = 0; k < 400; k++) {
       x = random(photo.width);
       y = random(photo.height);
       float m = by <= 0 ? 1 : mapAt(by, x, y);
