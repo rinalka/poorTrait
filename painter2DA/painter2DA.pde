@@ -208,6 +208,7 @@ void draw() {
     saveAll();
     saveWanted = false;
   }
+  studio();                  // requests from The Seven's painters (the Studio tab)
   outputFps = frameRate;
 }
 
