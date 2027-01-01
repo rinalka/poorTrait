@@ -18,6 +18,10 @@
 //   command    "command": one of the panel's own commands (the handle() list: "layMasses", "copyMap" ...)
 // A value is a number (a slider, a radio's or list's item, a toggle's 0 or 1), true / false, [lo, hi]
 // for a range, or "#rrggbb" for a colour.
+// Two more settings, for COLOUR's accent wheel (dragged on the panel, not a control): "accentHue" [from,
+// to] in degrees, clockwise from red (to may be less than from: the range goes round past red), and
+// "accentSat" [low, high] in %. With "accentBri" (a control) they make the accent colours - so a narrow
+// range and pickup "random (accent ranges)" paints in a colour of the painter's own choosing.
 
 String studioFolder = "../../The Seven/studio";
 java.io.File studioDir;               // (null: no studio)
@@ -226,6 +230,25 @@ void studioRun() {
 
 // set panel control n to v; null if it was, else why not
 String studioSet(String n, Object v) {
+  if (n.equals("accentHue") || n.equals("accentSat")) {
+    try {
+      JSONArray a = (JSONArray) v;
+      float lo = a.getFloat(0), hi = a.getFloat(1);
+      if (n.equals("accentHue")) {
+        lo = ((lo % 360) + 360) % 360;
+        hi = ((hi % 360) + 360) % 360;
+        if (hi < lo) hi += 360;
+        panel.accentFrom = lo;
+        panel.accentSpan = hi - lo;
+      } else {
+        panel.accentIn = constrain(min(lo, hi), 0, 100);
+        panel.accentOut = constrain(max(lo, hi), 0, 100);
+      }
+    } catch (Exception e) {
+      return "couldn't take " + v + " (" + e.getClass().getSimpleName() + ")";
+    }
+    return null;
+  }
   controlP5.ControllerInterface c = panel.all.get(n);
   if (c == null) return "no such control";
   try {
@@ -289,6 +312,21 @@ JSONArray studioControls() {
       o.setString("kind", "colour");
       o.setString("value", "#" + hex(((controlP5.ColorPicker) c).getColorValue(), 6));
     } else continue;           // (buttons and labels: nothing to set)
+    all.append(o);
+  }
+  // the accent wheel's hue and saturation ranges (not controls: studioSet)
+  String[][] wheel = { { "accentHue", "accent hues  (degrees from red, clockwise)", "0", "360" },
+                       { "accentSat", "accent saturations  (%)", "0", "100" } };
+  float[][] now = { { panel.accentFrom, panel.accentFrom + panel.accentSpan }, { panel.accentIn, panel.accentOut } };
+  for (int k = 0; k < 2; k++) {
+    JSONObject o = new JSONObject();
+    o.setString("name", wheel[k][0]);
+    o.setString("kind", "range");
+    o.setString("caption", wheel[k][1]);
+    o.setFloat("min", float(wheel[k][2]));
+    o.setFloat("max", float(wheel[k][3]));
+    o.setFloat("low", now[k][0]);
+    o.setFloat("high", now[k][1]);
     all.append(o);
   }
   return all;
