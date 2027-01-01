@@ -89,6 +89,16 @@ class RunWindow {
     }).start();
   }
 
+  // gone at once, for when the painter's closing: it takes a while to shut down, and RUN shouldn't be left
+  // on the screen meanwhile, doing nothing (the panel's exit())
+  void hide() {
+    javax.swing.SwingUtilities.invokeLater(new Runnable() {
+      public void run() {
+        if (win != null) win.dispose();
+      }
+    });
+  }
+
   void setLocation(final int x, final int y) {
     javax.swing.SwingUtilities.invokeLater(new Runnable() {
       public void run() {

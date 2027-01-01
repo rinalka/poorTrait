@@ -47,6 +47,14 @@ import controlP5.*;
 public class Panel extends PApplet {
   ControlP5 cp5;
   volatile boolean ready = false;
+
+  // the panel's window closed: that's the painter closed - RUN's window goes straight away (the RunWindow
+  // tab), and the painter goes out its own way, stopping its drawing first, as when the output window's
+  // closed. (The panel's own way out left the painter hanging, shutting down with its drawing still going)
+  void exit() {
+    if (runWindow != null) runWindow.hide();
+    painter2DA.this.exit();
+  }
   HashMap<String, ControllerInterface> all = new HashMap<String, ControllerInterface>();
   ArrayList<String> setupNames = new ArrayList<String>();   // fixed while running
   ArrayList<String> liveNames = new ArrayList<String>();    // can change while running
