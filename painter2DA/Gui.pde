@@ -314,7 +314,8 @@ public class Panel extends PApplet {
     // openBox() and closeBox()
     column();
     // Once every box is done they fold away under one green bar at the top, SETUP DONE: a click on it
-    // shows them again, another folds them (setupFolded). Done, they're seldom changed - the room is
+    // shows them again, another folds them (setupFolded); a box can then be opened and changed again,
+    // once a run is stopped (the bar says so). Done, they're seldom changed - the room is
     // VIEW's, and ZONE's, LIGHT's, RECOLOUR's and MERGE's under it
     sections++;
     setupBarSection = sections - 1;
@@ -1298,6 +1299,21 @@ public class Panel extends PApplet {
       cur.dy.set(cur.dy.size() - 1, 2);
       cur.itemWhen.set(cur.itemWhen.size() - 1, "makesMarks");      // (erase and COPY always stop at the edge)
       onlyWhen(when + "&areaUsed");
+      // ... and with clipping, how far past its edge the paint goes and dies away (or how far in from
+      // it the paint thins out), and how ragged that is (Area.pde, clipSoft)
+      String clips = when + "&areaUsed&makesMarks&clips " + n;
+      row(20);
+      label("fade at its edge", 0);
+      onlyWhen(clips);
+      slider(n + "_clipFade", "", -CLIP_FADE_MOST, CLIP_FADE_MOST, 0).setDecimalPrecision(0).setSliderMode(Slider.FLEXIBLE).setHandleSize(8);
+      onlyWhen(clips);
+      row(20);
+      label("inside", 0);
+      label("none", 70);
+      label("outside", 126);
+      onlyWhen(clips);
+      slider(n + "_clipRagged", "ragged", 0, 1, 0);
+      onlyWhen(clips);
     }
     row(20);
     label("in these colours", 0);
@@ -1646,7 +1662,9 @@ public class Panel extends PApplet {
       wasComplete = complete;
       layoutWanted = true;
     }
-    setupBarText.setText(setupFolded ? "SETUP DONE      (click to see the boxes)" : "SETUP DONE      (click to fold the boxes away)");
+    // its words say the boxes can be opened again - and that a run (paused or not) has to be stopped first
+    if (isRunning) setupBarText.setText(setupFolded ? "SETUP DONE      (STOP first to change the setup)" : "SETUP DONE      (STOP first to change a box  -  click here to fold them)");
+    else setupBarText.setText(setupFolded ? "SETUP DONE      (click to reopen the setup)" : "SETUP DONE      (click a box to change it  -  here to fold them)");
     if (layoutWanted) layout();
     // the coloured blocks behind the sections (the controls are drawn on top after this)
     noStroke();
@@ -1773,6 +1791,13 @@ public class Panel extends PApplet {
       int p = round(value(n + "_edgeFade"));
       ((Slider) all.get(n + "_edgeFade")).getCaptionLabel().setText(p == 0 ? "no fade" : abs(p) + (p < 0 ? " pixels inside" : " pixels outside"));
       ((Slider) all.get(n + "_edgeFade")).getValueLabel().setText("");
+    }
+    for (String n : TOOLS) {
+      Slider f = (Slider) all.get(n + "_clipFade");
+      if (f == null) continue;
+      int p = round(f.getValue());
+      f.getCaptionLabel().setText(p == 0 ? "hard edge" : abs(p) + (p < 0 ? " pixels inside" : " pixels outside"));
+      f.getValueLabel().setText("");
     }
     if (areaPatches()) {
       patchText.setText(patchLine(areaKind()));
@@ -2970,6 +2995,7 @@ public class Panel extends PApplet {
     if (when.equals("erase")) return erasing();
     if (when.equals("notErase")) return !erasing();
     if (when.equals("makesMarks")) return !erasing() && !editing.equals("copy");
+    if (when.startsWith("clips ")) return value(when.substring(6) + "_areaClip") > 0.5;
     if (when.equals("areaPickable")) return areaUsed() && (int) value(editing + "_inArea") != AREA_ZONE;
     if (when.equals("copyGrey")) return greyMap((int) value("copyWhat") + VIEW_PHOTO);
     if (when.equals("copyTint")) return value("copyTint") > 0.5;
@@ -3886,6 +3912,8 @@ public class Panel extends PApplet {
         // (and which side of it, and whether it's clipped: APPLY shows them before there's a tool)
         setChoice(t + "_areaSide", (int) value(editing + "_areaSide"));
         all.get(t + "_areaClip").setValue(value(editing + "_areaClip"));
+        all.get(t + "_clipFade").setValue(value(editing + "_clipFade"));
+        all.get(t + "_clipRagged").setValue(value(editing + "_clipRagged"));
         setChoice(t + "_inArea", area);
       }
       editing = t;

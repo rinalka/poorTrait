@@ -242,6 +242,10 @@ void areaSnapLayer(PGraphics g) {
 void areaClip(PGraphics g) {
   boolean only = areaWay() == 1;
   PImage keepOut = only ? areaOutMask : areaInMask, mayPaint = only ? areaInMask : areaOutMask;
+  if (clipSoft()) {
+    keepOut = clipKeepMask;
+    mayPaint = clipMayMask;
+  }
   eraseWith(g, keepOut);
   eraseWith(areaSnap, mayPaint);
   g.beginDraw();
@@ -257,7 +261,78 @@ void areaClip(PGraphics g) {
 // SCRAPE's mask for this frame, cut to where the scrape may go
 void areaClipMask(PGraphics m) {
   if (!areaClipping()) return;
-  eraseWith(m, areaWay() == 1 ? areaOutMask : areaInMask);
+  eraseWith(m, clipSoft() ? clipKeepMask : areaWay() == 1 ? areaOutMask : areaInMask);
+}
+
+// ---------------------------------------------------------------- a soft edge for the clipping
+
+// With "clip at its edge" on, a tool's "fade at its edge" lets its paint go past the area's border and
+// die away over that many pixels (outside the area: more than 0), or thin out before it gets there
+// (inside it: less than 0). "ragged" breaks the fade up with noise, so the paint creeps over the
+// border in uneven tongues and islands instead of an airbrushed halo. 0: the hard edge, as before.
+// Its masks are made once, and again only when the area or the settings change
+final int CLIP_FADE_MOST = 150;
+PImage clipMayMask, clipKeepMask;     // where the tool may paint (solid) / may not: the two sum to solid
+String clipMaskFor = "";
+
+// whether the tool now in use clips with a soft edge (its masks made ready if so)
+boolean clipSoft() {
+  int edge = round(t("clipFade"));
+  if (edge == 0) return false;
+  float rag = t("clipRagged");
+  String key = areaFor + " " + areaWay() + " " + edge + " " + nf(rag, 0, 2);
+  if (!key.equals(clipMaskFor)) {
+    clipMaskFor = key;
+    PImage may = areaMask(edge);
+    may.loadPixels();
+    int w = may.width, n = may.pixels.length;
+    float grain = max(6, abs(edge) / 3.0);   // the size of the tongues, with the width of the fade
+    PImage keep = createImage(w, may.height, ARGB);
+    keep.loadPixels();
+    for (int i = 0; i < n; i++) {
+      float u = (may.pixels[i] >>> 24) / 255.0;
+      if (rag > 0 && u > 0 && u < 1) {
+        float nz = clipNoise((i % w) / grain, (i / w) / grain);
+        u = constrain((u - rag * nz) / max(0.04, 1 - rag), 0, 1);
+        may.pixels[i] = round(255 * u) << 24 | 0xFFFFFF;
+      }
+      keep.pixels[i] = round(255 * (1 - u)) << 24 | 0xFFFFFF;
+    }
+    may.updatePixels();
+    keep.updatePixels();
+    clipMayMask = may;
+    clipKeepMask = keep;
+  }
+  return true;
+}
+
+// smooth noise, 0 .. 1, four octaves (its own, so the painter's noise() isn't disturbed)
+float clipNoise(float x, float y) {
+  float sum = 0, amp = 1, total = 0;
+  for (int o = 0; o < 4; o++) {
+    sum += amp * clipValue(x, y, o);
+    total += amp;
+    amp *= 0.55;
+    x *= 2.03;
+    y *= 2.03;
+  }
+  return sum / total;
+}
+
+float clipValue(float x, float y, int o) {
+  int xi = floor(x), yi = floor(y);
+  float fx = x - xi, fy = y - yi;
+  fx = fx * fx * (3 - 2 * fx);
+  fy = fy * fy * (3 - 2 * fy);
+  float a = clipHash(xi, yi, o), b = clipHash(xi + 1, yi, o), c = clipHash(xi, yi + 1, o), d = clipHash(xi + 1, yi + 1, o);
+  return lerp(lerp(a, b, fx), lerp(c, d, fx), fy);
+}
+
+float clipHash(int x, int y, int o) {
+  int h = x * 374761393 + y * 668265263 + o * 1274126177;
+  h = (h ^ (h >>> 13)) * 1274126177;
+  h ^= h >>> 16;
+  return (h & 0xFFFFFF) / (float) 0xFFFFFF;
 }
 
 
